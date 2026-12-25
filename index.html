@@ -2454,6 +2454,13 @@ window.GameWorld = (function () {
   }));
 
   const TOWER_INTERIOR = TOWERS[0];
+  let activeColliders = [];
+  function addCircleCol(x, z, r, zone = 'outside', minY = -20, maxY = 120) {
+    activeColliders.push({ type: 'circle', x, z, r, zone, minY, maxY });
+  }
+  function addBoxCol(x, z, hx, hz, rotY = 0, zone = 'outside', minY = -20, maxY = 120) {
+    activeColliders.push({ type: 'box', x, z, hx, hz, rotY, zone, minY, maxY });
+  }
 
   function getSkyBridgeHeight(x, z) {
     const dx = SKY_BRIDGE.x1 - SKY_BRIDGE.x0, dz = SKY_BRIDGE.z1 - SKY_BRIDGE.z0;
@@ -2800,6 +2807,7 @@ window.GameWorld = (function () {
     });
     const trunk = new THREE.Mesh(new THREE.CylinderGeometry(5.0, 9.5, 42, 14), trunkMat);
     trunk.position.y = 21; trunk.castShadow = true; trunk.receiveShadow = true; group.add(trunk);
+    addCircleCol(R.cx, R.cz, 9.8, 'outside', baseY - 2, baseY + 46);
 
     for (let i = 0; i < 8; i++) {
       const ang = (i / 8) * Math.PI * 2;
@@ -2995,6 +3003,7 @@ window.GameWorld = (function () {
       );
       pil.position.set(Math.cos(a) * 124, 36, Math.sin(a) * 124);
       sanctum.add(pil);
+      addCircleCol(TREE_INTERIOR.cx + Math.cos(a) * 124, TREE_INTERIOR.cz + Math.sin(a) * 124, 4.0, 'worldtree', TREE_INTERIOR.y - 2, TREE_INTERIOR.y + 74);
 
       const orb = new THREE.Mesh(
         new THREE.SphereGeometry(2.4, 10, 10),
@@ -3005,8 +3014,10 @@ window.GameWorld = (function () {
 
       // Glowing interior forest trees around the outer park ring!
       if (Math.abs(Math.sin(a)) > 0.2 || Math.cos(a) > 0) {
-        const tr = createTree(Math.cos(a) * 84, 0, Math.sin(a) * 84, 1.5 + (i % 3) * 0.4, 0x3ae89a);
+        const itx = Math.cos(a) * 84, itz = Math.sin(a) * 84;
+        const tr = createTree(itx, 0, itz, 1.5 + (i % 3) * 0.4, 0x3ae89a);
         sanctum.add(tr);
+        addCircleCol(TREE_INTERIOR.cx + itx, TREE_INTERIOR.cz + itz, 1.5, 'worldtree', TREE_INTERIOR.y - 2, TREE_INTERIOR.y + 24);
       }
     }
 
@@ -3054,6 +3065,7 @@ window.GameWorld = (function () {
       const winMat = new THREE.MeshStandardMaterial({ color: 0xffe484, emissive: 0xffb300 });
       [-2.4, 2.4].forEach(wx => { const w = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.3, 0.25), winMat); w.position.set(wx, 3.1, 3.65); h.add(w); });
       h.position.set(hx, y, hz); h.rotation.y = rotY; group.add(h);
+      addBoxCol(hx, hz, 4.35, 3.7, rotY, 'outside', y - 1, y + 10.5);
     };
 
     buildHouse(R.cx - 24, R.cz - 14, 0.45, 0xd94c3d);
@@ -3068,9 +3080,11 @@ window.GameWorld = (function () {
     const table = new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.8, 2.6), new THREE.MeshStandardMaterial({ color: 0x8a5528 })); table.position.y = 0.9; bench.add(table);
     const anvil = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.0, 1.2), new THREE.MeshStandardMaterial({ color: 0xffd23b, metalness: 0.7, roughness: 0.25, emissive: 0x553b00 })); anvil.position.y = 2.2; bench.add(anvil);
     bench.position.set(R.cx + 7, baseY + 0.25, R.cz - 5); group.add(bench);
+    addBoxCol(R.cx + 7, R.cz - 5, 2.25, 1.35, 0, 'outside', baseY - 1, baseY + 3.2);
 
     const fire = new THREE.Mesh(new THREE.ConeGeometry(1.1, 2.2, 6), new THREE.MeshStandardMaterial({ color: 0xff7b24, emissive: 0xff4d00 }));
     fire.position.set(R.cx - 8, baseY + 1.2, R.cz - 5); group.add(fire);
+    addCircleCol(R.cx - 8, R.cz - 5, 1.25, 'outside', baseY - 1, baseY + 3.5);
     const fireLight = new THREE.PointLight(0xffa447, 1.8, 42);
     fireLight.position.set(R.cx - 8, baseY + 3.6, R.cz - 5); group.add(fireLight);
 
@@ -3089,8 +3103,10 @@ window.GameWorld = (function () {
     const pillarMat = new THREE.MeshStandardMaterial({ color: 0xfff2c2, emissive: 0x3b2c00, roughness: 0.4 });
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2;
+      const px = R.cx + Math.cos(a) * 28, pz = R.cz + Math.sin(a) * 28;
       const p = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.8, 14, 8), pillarMat);
-      p.position.set(R.cx + Math.cos(a) * 28, R.skyY + 7, R.cz + Math.sin(a) * 28); group.add(p);
+      p.position.set(px, R.skyY + 7, pz); group.add(p);
+      addCircleCol(px, pz, 1.85, 'outside', R.skyY - 2, R.skyY + 16);
     }
 
     const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 });
@@ -3136,6 +3152,7 @@ window.GameWorld = (function () {
 
     const spoutGroup = new THREE.Group();
     spoutGroup.position.set(R.cx + 22, baseY + 0.5, R.cz - 14);
+    addCircleCol(R.cx + 22, R.cz - 14, 2.6, 'outside', baseY - 1, baseY + 25);
     const col = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 3.2, 22, 10), new THREE.MeshStandardMaterial({ color: 0x99ecff, emissive: 0x2688b8, transparent: true, opacity: 0.75 }));
     col.position.y = 11; spoutGroup.add(col);
     const splash = new THREE.Mesh(new THREE.DodecahedronGeometry(5.5, 1), new THREE.MeshStandardMaterial({ color: 0xd9faff, transparent: true, opacity: 0.85 }));
@@ -3189,9 +3206,10 @@ window.GameWorld = (function () {
     const runeRing = new THREE.Mesh(new THREE.TorusGeometry(16.0, 0.5, 8, 36), runeMat);
     runeRing.rotation.x = Math.PI / 2; runeRing.position.y = 1.5; group.add(runeRing);
 
-    // 8 Tall Columns + Enclosed Lower Wall Ring
+    // 8 Tall Columns + Enclosed Lower Wall Ring (Solid exterior wall — enter ONLY via the glowing Portal!)
     const coreWall = new THREE.Mesh(new THREE.CylinderGeometry(14.5, 16.0, 23, 10), darkStoneMat);
     coreWall.position.y = 12.2; coreWall.castShadow = true; group.add(coreWall);
+    addCircleCol(tw.cx, tw.cz, 17.6, 'outside', baseY - 4, baseY + 86);
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
       const px = Math.cos(a) * 16.8, pz = Math.sin(a) * 16.8;
@@ -3294,6 +3312,7 @@ window.GameWorld = (function () {
       const pil = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.7, 74, 8), stoneMat);
       pil.position.set(Math.cos(a) * pr, 37, Math.sin(a) * pr);
       sanctum.add(pil);
+      addCircleCol(tw.cx + Math.cos(a) * pr, tw.cz + Math.sin(a) * pr, 2.7, tw.id, tw.intY - 2, tw.intY + 76);
       const band = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 2.8, 1.4, 8), goldMat);
       band.position.set(Math.cos(a) * pr, 22, Math.sin(a) * pr);
       sanctum.add(band);
@@ -3349,6 +3368,7 @@ window.GameWorld = (function () {
     // Moderate-sized Central Monster Storage Capsule Core (~7.2m total height)
     const ped = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.9, 1.1, 10), metalMat);
     ped.position.y = 1.25; ped.castShadow = true; group.add(ped);
+    addCircleCol(sx, sz, 2.0, 'outside', baseY - 1, baseY + 9);
     const capsule = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.25, 3.6, 16), glassMat);
     capsule.position.y = 3.55; group.add(capsule);
     const capTop = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.35, 0.75, 10), trimMat);
@@ -3369,6 +3389,7 @@ window.GameWorld = (function () {
       const px = Math.cos(a) * 3.7, pz = Math.sin(a) * 3.7;
       const pil = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, 2.8, 6), metalMat);
       pil.position.set(px, 1.75, pz); pil.castShadow = true; group.add(pil);
+      addCircleCol(sx + px, sz + pz, 0.42, 'outside', baseY - 1, baseY + 4.5);
       const orb = new THREE.Mesh(new THREE.SphereGeometry(0.36, 10, 10), glowMat);
       orb.position.set(px, 3.35, pz); group.add(orb);
       pylons.push(orb);
@@ -3412,9 +3433,11 @@ window.GameWorld = (function () {
       if (i % 2 === 0) {
         const spire = new THREE.Mesh(new THREE.ConeGeometry(2.1, 10, 5), radMat);
         spire.position.set(px, py + 4.5, pz); spire.rotation.z = (i % 3 - 1) * 0.18; group.add(spire);
+        addCircleCol(px, pz, 1.95, 'outside', py - 1, py + 10);
       } else {
         const barrel = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 3.0, 10), barrelMat);
         barrel.position.set(px, py + 1.5, pz); group.add(barrel);
+        addCircleCol(px, pz, 1.35, 'outside', py - 1, py + 3.5);
         const puddle = new THREE.Mesh(new THREE.CircleGeometry(3.4, 10), radMat);
         puddle.rotation.x = -Math.PI / 2; puddle.position.set(px, py + 0.1, pz); group.add(puddle);
       }
@@ -3427,8 +3450,10 @@ window.GameWorld = (function () {
       const pz = R.miner.cz + Math.sin(a) * (32 + (i % 3) * 24);
       const py = getBaseTerrainHeight(px, pz);
       if (py < 1.2) continue;
-      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(5.2 + (i % 3) * 2.2, 0), rockMat);
+      const rockR = 5.2 + (i % 3) * 2.2;
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(rockR, 0), rockMat);
       rock.position.set(px, py + 2.8, pz); rock.scale.set(1.2, 1.6, 1.0); group.add(rock);
+      addCircleCol(px, pz, rockR * 0.95, 'outside', py - 1, py + rockR * 1.8);
     }
 
     const ringMat = new THREE.MeshStandardMaterial({ color: 0x99f2ff, emissive: 0x2ea8d9, roughness: 0.25 });
@@ -3457,6 +3482,7 @@ window.GameWorld = (function () {
       } else {
         const spike = new THREE.Mesh(new THREE.ConeGeometry(3.4, 14, 5), obsMat);
         spike.position.set(px, py + 6.5, pz); group.add(spike);
+        addCircleCol(px, pz, 3.1, 'outside', py - 1, py + 14);
       }
     }
     for (let i = 0; i < 7; i++) {
@@ -3478,7 +3504,9 @@ window.GameWorld = (function () {
       const ty = getBaseTerrainHeight(tx, tz);
       if (ty > 1.8) {
         const leaf = tz > 110 && tx < 0 ? 0x9cd948 : (tz > 110 ? 0x267a48 : 0x34b864);
-        group.add(createTree(tx, ty, tz, 1.15 + (i % 4) * 0.35, leaf));
+        const sc = 1.15 + (i % 4) * 0.35;
+        group.add(createTree(tx, ty, tz, sc, leaf));
+        addCircleCol(tx, tz, 0.72 * sc, 'outside', ty - 1, ty + 14 * sc);
       }
     }
 
@@ -3592,6 +3620,7 @@ window.GameWorld = (function () {
   }
 
   function build(scene) {
+    activeColliders = [];
     const tex = window.GameTextures ? window.GameTextures.init() : null;
 
     const geo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, SEGMENTS, SEGMENTS);
@@ -3651,7 +3680,7 @@ window.GameWorld = (function () {
 
     return {
       terrain, ocean, oceanMat, sky, worldTree, village, skyIsland, whaleIsland, towers, bossTower: towers[0],
-      monsterStorage,
+      monsterStorage, colliders: activeColliders,
       propsGroup: props.group,
       outdoorGrass: grass.outdoorGrass, indoorGrass: grass.indoorGrass,
       godRaysOut: godRays.outGroup, godRaysIn: godRays.inGroup,
@@ -6114,6 +6143,100 @@ window.GameEngine = (function () {
     state.activeBoss = nearestBoss;
   }
 
+  function pushOutCircle(px, pz, cx, cz, minDist) {
+    const dx = px - cx, dz = pz - cz;
+    const dSq = dx * dx + dz * dz;
+    if (dSq >= minDist * minDist) return null;
+    const d = Math.sqrt(dSq);
+    if (d < 0.0001) return { x: cx + minDist, z: cz };
+    return { x: cx + (dx / d) * minDist, z: cz + (dz / d) * minDist };
+  }
+
+  function pushOutBox(px, pz, bx, bz, hx, hz, rotY, playerR) {
+    const dx = px - bx, dz = pz - bz;
+    const c = Math.cos(-(rotY || 0)), s = Math.sin(-(rotY || 0));
+    const lx = dx * c - dz * s;
+    const lz = dx * s + dz * c;
+    const ex = hx + playerR, ez = hz + playerR;
+    if (Math.abs(lx) >= ex || Math.abs(lz) >= ez) return null;
+    const penX = ex - Math.abs(lx);
+    const penZ = ez - Math.abs(lz);
+    let nlx = lx, nlz = lz;
+    if (penX < penZ) nlx = lx >= 0 ? ex : -ex;
+    else nlz = lz >= 0 ? ez : -ez;
+    const rc = Math.cos(rotY || 0), rs = Math.sin(rotY || 0);
+    return { x: bx + (nlx * rc - nlz * rs), z: bz + (nlx * rs + nlz * rc) };
+  }
+
+  function resolvePlayerCollisions(nx, ny, nz, zone) {
+    let x = nx, z = nz;
+    const playerR = 1.05;
+    const cols = (worldObj && worldObj.colliders) || [];
+    const ores = (worldObj && worldObj.ores) || [];
+
+    for (let pass = 0; pass < 2; pass++) {
+      // 1. All solid 3D world structures (houses, towers, World Tree trunk, pillars, rocks, trees, storage device)
+      for (let i = 0; i < cols.length; i++) {
+        const c = cols[i];
+        if (c.zone !== zone) continue;
+        if (ny + 2.3 <= c.minY || ny >= c.maxY) continue;
+        const res = c.type === 'box'
+          ? pushOutBox(x, z, c.x, c.z, c.hx, c.hz, c.rotY, playerR)
+          : pushOutCircle(x, z, c.x, c.z, c.r + playerR);
+        if (res) { x = res.x; z = res.z; }
+      }
+
+      // 2. Solid Ores (pass-through only after you mine/break them!)
+      for (let i = 0; i < ores.length; i++) {
+        const o = ores[i];
+        if (o.respawnTimer > 0 || !o.mesh.visible) continue;
+        if ((o.zone || (o.isInterior ? 'worldtree' : 'outside')) !== zone) continue;
+        if (ny + 2.0 <= o.y || ny >= o.y + 2.7) continue;
+        const res = pushOutCircle(x, z, o.x, o.z, 1.65 + playerR * 0.7);
+        if (res) { x = res.x; z = res.z; }
+      }
+
+      // 3. Solid Player-Placed Buildings (can't walk through walls, can still jump on top of roofs!)
+      for (let i = 0; i < state.placedBuildings.length; i++) {
+        const b = state.placedBuildings[i];
+        if (!b.mesh || !b.mesh.visible) continue;
+        const def = window.GameData.BUILDINGS.find(d => d.id === b.type);
+        const sz = def ? def.size : [3, 3, 3];
+        if (ny + 2.0 <= b.y || ny >= b.y + sz[1] - 0.35) continue;
+        const res = b.type === 'campfire'
+          ? pushOutCircle(x, z, b.x, b.z, 1.15 + playerR)
+          : pushOutBox(x, z, b.x, b.z, sz[0] * 0.5, sz[2] * 0.5, b.rotY || 0, playerR);
+        if (res) { x = res.x; z = res.z; }
+      }
+
+      // 4. Solid Wild Monsters & Boss Bodies (cannot walk right through enemies!)
+      for (let i = 0; i < state.wildMonsters.length; i++) {
+        const m = state.wildMonsters[i];
+        if (m.respawnTimer > 0 || m.capturing || !m.model.group.visible) continue;
+        if (Math.abs(ny - m.y) > 5.5) continue;
+        const mRad = m.def.isBoss ? Math.min(4.2, 2.0 * (m.def.scale || 1.5)) : 1.05;
+        const res = pushOutCircle(x, z, m.x, m.z, mRad + playerR * 0.8);
+        if (res) { x = res.x; z = res.z; }
+      }
+
+      // 5. Interior Arena Boundary Walls (World Tree & all 5 Boss Towers — exit ONLY via Return Portal!)
+      if (zone === 'worldtree' && window.GameWorld.TREE_INTERIOR) {
+        const TI = window.GameWorld.TREE_INTERIOR;
+        const dx = x - TI.cx, dz = z - TI.cz, d = Math.hypot(dx, dz);
+        const maxR = TI.radius - 3.5;
+        if (d > maxR) { x = TI.cx + (dx / d) * maxR; z = TI.cz + (dz / d) * maxR; }
+      } else if (zone !== 'outside' && window.GameWorld.TOWERS) {
+        const tw = window.GameWorld.TOWERS.find(t => t.id === zone);
+        if (tw) {
+          const dx = x - tw.cx, dz = z - tw.cz, d = Math.hypot(dx, dz);
+          const maxR = tw.radius - 3.5;
+          if (d > maxR) { x = tw.cx + (dx / d) * maxR; z = tw.cz + (dz / d) * maxR; }
+        }
+      }
+    }
+    return { x, z };
+  }
+
   function updatePlayer(dt) {
     const p = state.player;
     if (p.swingTimer > 0) p.swingTimer -= dt;
@@ -6180,9 +6303,22 @@ window.GameEngine = (function () {
     if (wantSprint && !p.isGliding && !ridingDef) p.stamina = Math.max(0, p.stamina - 16 * dt);
     else if (!p.isGliding && p.dodgeTimer <= 0) p.stamina = Math.min(p.maxStamina, p.stamina + 28 * dt);
 
-    const nx = Math.max(-440, Math.min(440, p.x + p.vx * dt));
-    const nz = Math.max(-440, Math.min(440, p.z + p.vz * dt));
-    const groundY = window.GameWorld.getWalkableHeight(nx, nz, p.y);
+    const rawNx = Math.max(-440, Math.min(440, p.x + p.vx * dt));
+    const rawNz = Math.max(-440, Math.min(440, p.z + p.vz * dt));
+    const resolved = resolvePlayerCollisions(rawNx, p.y, rawNz, activeZone);
+    const nx = resolved.x, nz = resolved.z;
+    let groundY = window.GameWorld.getWalkableHeight(nx, nz, p.y);
+    // Allow standing cleanly on top of player-placed blocks/roofs!
+    for (let i = 0; i < state.placedBuildings.length; i++) {
+      const b = state.placedBuildings[i];
+      if (!b.mesh || !b.mesh.visible) continue;
+      const def = window.GameData.BUILDINGS.find(d => d.id === b.type);
+      const sz = def ? def.size : [3, 3, 3];
+      const topY = b.y + sz[1];
+      if (p.y >= topY - 1.3 && Math.abs(nx - b.x) <= sz[0] * 0.55 && Math.abs(nz - b.z) <= sz[2] * 0.55) {
+        if (topY > groundY) groundY = topY;
+      }
+    }
     const floorY = Math.max(canSwim || isFlyingMount ? 0.35 : -0.35, groundY);
     p.x = nx; p.z = nz; p.y += p.vy * dt;
     if (p.y <= floorY) { p.y = floorY; p.vy = 0; p.onGround = true; p.isGliding = false; }
