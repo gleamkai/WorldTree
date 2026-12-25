@@ -3900,7 +3900,7 @@ window.GameCreatures = (function () {
 
     return {
       group, headPick, wings, radVisor,
-      animate(t, moveSpeed, swingTimer, hasGoldTools, hasWings, hasRadSuit, activeTool, gunDef, muzzleTimer) {
+      animate(t, moveSpeed, swingTimer, hasGoldTools, hasWings, hasRadSuit, activeTool, gunDef, muzzleTimer, isGliding, dodgeTimer, isSwimming) {
         radVisor.visible = !!hasRadSuit;
         wings.visible = !!hasWings;
         headPick.material.color.setHex(hasGoldTools ? 0xffd22e : 0xc2d0de);
@@ -3919,15 +3919,39 @@ window.GameCreatures = (function () {
           muzzleFlash.visible = muzzleTimer > 0;
         }
 
-        const walkAmp = Math.min(1, moveSpeed / 8) * 0.65;
-        leftLeg.rotation.x = Math.sin(t * 10) * walkAmp;
-        rightLeg.rotation.x = -Math.sin(t * 10) * walkAmp;
-        leftArm.rotation.x = -Math.sin(t * 10) * walkAmp * 0.8;
+        if (isSwimming) {
+          const swimmingFwd = moveSpeed > 1.2;
+          const targetTilt = (swimmingFwd && !holdingGun && !holdingRod) ? 0.92 : 0.18;
+          group.rotation.x += (targetTilt - group.rotation.x) * 0.18;
+          const stroke = swimmingFwd ? Math.sin(t * 9.5) : Math.sin(t * 3.5);
+          leftLeg.rotation.x = Math.sin(t * (swimmingFwd ? 14 : 5)) * (swimmingFwd ? 0.55 : 0.22);
+          rightLeg.rotation.x = -Math.sin(t * (swimmingFwd ? 14 : 5)) * (swimmingFwd ? 0.55 : 0.22);
+          leftArm.rotation.x = -1.35 + stroke * 0.85;
+          leftArm.rotation.z = 0.25 + Math.cos(t * 4.8) * 0.25;
+          if (holdingGun) {
+            rightArm.rotation.x = -1.42 - (muzzleTimer > 0 ? muzzleTimer * 2.2 : 0);
+            rightArm.rotation.z = 0;
+          } else if (holdingRod) {
+            rightArm.rotation.x = -1.05 + (swingTimer > 0 ? Math.sin(swingTimer * 18) * 0.7 : 0);
+            rightArm.rotation.z = 0;
+          } else {
+            rightArm.rotation.x = -1.35 - stroke * 0.85;
+            rightArm.rotation.z = -0.25 - Math.cos(t * 4.8) * 0.25;
+          }
+        } else {
+          group.rotation.x += (0 - group.rotation.x) * 0.22;
+          leftArm.rotation.z = 0;
+          rightArm.rotation.z = 0;
+          const walkAmp = Math.min(1, moveSpeed / 8) * 0.65;
+          leftLeg.rotation.x = Math.sin(t * 10) * walkAmp;
+          rightLeg.rotation.x = -Math.sin(t * 10) * walkAmp;
+          leftArm.rotation.x = -Math.sin(t * 10) * walkAmp * 0.8;
 
-        if (holdingGun) rightArm.rotation.x = -1.42 - (muzzleTimer > 0 ? muzzleTimer * 2.2 : 0);
-        else if (holdingRod) rightArm.rotation.x = -1.05 + (swingTimer > 0 ? Math.sin(swingTimer * 18) * 0.7 : Math.sin(t * 2.4) * 0.05);
-        else if (swingTimer > 0) rightArm.rotation.x = -1.6 + Math.sin(swingTimer * 18) * 1.4;
-        else rightArm.rotation.x = Math.sin(t * 10) * walkAmp * 0.6;
+          if (holdingGun) rightArm.rotation.x = -1.42 - (muzzleTimer > 0 ? muzzleTimer * 2.2 : 0);
+          else if (holdingRod) rightArm.rotation.x = -1.05 + (swingTimer > 0 ? Math.sin(swingTimer * 18) * 0.7 : Math.sin(t * 2.4) * 0.05);
+          else if (swingTimer > 0) rightArm.rotation.x = -1.6 + Math.sin(swingTimer * 18) * 1.4;
+          else rightArm.rotation.x = Math.sin(t * 10) * walkAmp * 0.6;
+        }
 
         if (hasWings) {
           const flap = Math.sin(t * 9) * 0.38;
@@ -5231,7 +5255,7 @@ window.GameEngine = (function () {
   const state = {
     player: {
       x: 0, y: 6, z: -136, vx: 0, vy: 0, vz: 0, rotY: 0, onGround: true,
-      hp: 120, maxHp: 120, stamina: 100, maxStamina: 100, isGliding: false, dodgeTimer: 0, dodgeCd: 0,
+      hp: 120, maxHp: 120, stamina: 100, maxStamina: 100, isGliding: false, isSwimming: false, swimSplashCd: 0, dodgeTimer: 0, dodgeCd: 0,
       partnerCd: 0, partnerMaxCd: 7, palBuffTimer: 0,
       level: 1, xp: 0, nextXp: 100,
       swingTimer: 0, muzzleTimer: 0, attackCd: 0, sphereCd: 0, portalCd: 0, radTick: 0, healTick: 0
@@ -6218,14 +6242,38 @@ window.GameEngine = (function () {
       }
 
       if (!rec.inParty) {
-        const sIdx = storedIndex++;
+        storedIndex++;
         ent.model.group.visible = (activeZone === 'outside');
         if (!ent.model.group.visible) continue;
-        const ring = 12 + (sIdx % 4) * 4.5;
-        const ang = t * (0.28 + (sIdx % 3) * 0.08) + sIdx * 1.15;
-        moveEntityToward(ent, MR.x + Math.cos(ang) * ring, MR.z + Math.sin(ang) * ring, def.speed * 0.48, dt, false);
+        // Natural Miner's Paradise AI: stroll to a spot, rest/idle peacefully, or mine nearby ore (NO spinning in circles!)
+        if (ent.roamTimer === undefined) {
+          ent.roamTimer = 1.5 + Math.random() * 3.0;
+          ent.roamMode = 'idle';
+          ent.goalX = ent.x; ent.goalZ = ent.z;
+        }
+        ent.roamTimer -= dt;
+        if (ent.roamTimer <= 0) {
+          if (ent.roamMode === 'walk') {
+            ent.roamMode = 'idle';
+            ent.roamTimer = 2.5 + Math.random() * 4.0;
+            ent.speed = 0;
+          } else {
+            ent.roamMode = 'walk';
+            ent.roamTimer = 2.8 + Math.random() * 3.5;
+            const ang = Math.random() * Math.PI * 2;
+            const rad = 6 + Math.random() * 36;
+            ent.goalX = MR.x + Math.cos(ang) * rad;
+            ent.goalZ = MR.z + Math.sin(ang) * rad;
+          }
+        }
+        if (ent.roamMode === 'walk' && Math.hypot(ent.goalX - ent.x, ent.goalZ - ent.z) > 1.6) {
+          moveEntityToward(ent, ent.goalX, ent.goalZ, def.speed * 0.45, dt, def.flyer || def.swimmer);
+        } else {
+          ent.speed = 0;
+          ent.roamMode = 'idle';
+        }
         ent.model.group.position.set(ent.x, ent.y, ent.z); ent.model.group.rotation.y = ent.rotY;
-        ent.model.animate(dt, t, ent.speed, true);
+        ent.model.animate(dt, t, ent.speed, ent.speed < 0.2 && (storedIndex % 2 === 0));
         continue;
       }
       ent.model.group.visible = true;
@@ -6307,9 +6355,16 @@ window.GameEngine = (function () {
     }
   }
 
+  function lerpAngle(cur, target, t) {
+    let diff = target - cur;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    return cur + diff * Math.min(1, t);
+  }
+
   function moveEntityToward(ent, tx, tz, spd, dt, ignoreWater) {
     const dx = tx - ent.x, dz = tz - ent.z, d = Math.hypot(dx, dz);
-    if (d < 0.05) { ent.speed = 0; return; }
+    if (d < 0.15) { ent.speed = 0; return; }
     const step = Math.min(d, spd * dt);
     const nx = ent.x + (dx / d) * step, nz = ent.z + (dz / d) * step;
     const gh = window.GameWorld.getWalkableHeight(nx, nz, ent.y + 3);
@@ -6317,8 +6372,11 @@ window.GameEngine = (function () {
       ent.x = nx; ent.z = nz;
       const targetY = Math.max(ignoreWater ? 0.6 : -0.4, gh);
       ent.y += (targetY - ent.y) * Math.min(1, dt * 10);
+      ent.rotY = lerpAngle(ent.rotY || 0, Math.atan2(dx, dz), dt * 7);
+      ent.speed = spd;
+    } else {
+      ent.speed = 0;
     }
-    ent.rotY = Math.atan2(dx, dz); ent.speed = spd;
   }
 
   function damagePlayer(dmg, srcX, srcZ) {
@@ -6491,38 +6549,49 @@ window.GameEngine = (function () {
       } else {
         m.state = 'wander'; m.wanderTimer -= dt;
         if (m.wanderTimer <= 0) {
-          m.wanderTimer = 2.5 + Math.random() * 3.5;
-          const maxHome = twBoss ? Math.min(30, twBoss.radius - 24) : 22;
-          m.wanderAngle = Math.hypot(m.homeX - m.x, m.homeZ - m.z) > maxHome ? Math.atan2(m.homeX - m.x, m.homeZ - m.z) : Math.random() * Math.PI * 2;
-        }
-        const tx = m.x + Math.sin(m.wanderAngle) * 5, tz = m.z + Math.cos(m.wanderAngle) * 5;
-        if (m.speciesId === 'boss_grenwell_trainer') {
-          const TI = window.GameWorld.TREE_INTERIOR;
-          if (Math.hypot(tx - TI.cx, tz - TI.cz) < 48) {
-            m.x += Math.sin(m.wanderAngle) * m.def.speed * 0.35 * dt;
-            m.z += Math.cos(m.wanderAngle) * m.def.speed * 0.35 * dt;
-            m.y = TI.y; m.rotY = m.wanderAngle; m.speed = m.def.speed * 0.35;
-          }
-        } else if (twBoss) {
-          if (Math.hypot(tx - twBoss.cx, tz - twBoss.cz) < Math.min(34, twBoss.radius - 18)) {
-            m.x += Math.sin(m.wanderAngle) * m.def.speed * 0.38 * dt;
-            m.z += Math.cos(m.wanderAngle) * m.def.speed * 0.38 * dt;
-            m.y = twBoss.intY + (m.speciesId === 'boss_gwaejangeo' ? 1.0 : 0);
-            m.rotY = m.wanderAngle; m.speed = m.def.speed * 0.38;
+          if (!m.isResting && Math.random() < 0.5) {
+            m.isResting = true;
+            m.wanderTimer = 2.0 + Math.random() * 3.0;
+            m.speed = 0;
           } else {
-            m.wanderAngle = Math.atan2(m.homeX - m.x, m.homeZ - m.z);
+            m.isResting = false;
+            m.wanderTimer = 2.4 + Math.random() * 3.2;
+            const maxHome = twBoss ? Math.min(30, twBoss.radius - 24) : 22;
+            m.wanderAngle = Math.hypot(m.homeX - m.x, m.homeZ - m.z) > maxHome ? Math.atan2(m.homeX - m.x, m.homeZ - m.z) : Math.random() * Math.PI * 2;
           }
-        } else if (m.forcedY !== null) {
-          const R = window.GameData.REGIONS.sky;
-          if (Math.hypot(tx - R.cx, tz - R.cz) < R.radius - 6) {
-            m.x += Math.sin(m.wanderAngle) * m.def.speed * 0.35 * dt;
-            m.z += Math.cos(m.wanderAngle) * m.def.speed * 0.35 * dt;
-            m.y = R.skyY + 0.8; m.rotY = m.wanderAngle;
-          }
-        } else moveEntityToward(m, tx, tz, m.def.speed * 0.38, dt, m.def.flyer || m.def.swimmer);
+        }
+        if (m.isResting) {
+          m.speed = 0;
+        } else {
+          const tx = m.x + Math.sin(m.wanderAngle) * 5, tz = m.z + Math.cos(m.wanderAngle) * 5;
+          if (m.speciesId === 'boss_grenwell_trainer') {
+            const TI = window.GameWorld.TREE_INTERIOR;
+            if (Math.hypot(tx - TI.cx, tz - TI.cz) < 48) {
+              m.x += Math.sin(m.wanderAngle) * m.def.speed * 0.35 * dt;
+              m.z += Math.cos(m.wanderAngle) * m.def.speed * 0.35 * dt;
+              m.y = TI.y; m.rotY = lerpAngle(m.rotY || 0, m.wanderAngle, dt * 6); m.speed = m.def.speed * 0.35;
+            } else { m.isResting = true; m.speed = 0; }
+          } else if (twBoss) {
+            if (Math.hypot(tx - twBoss.cx, tz - twBoss.cz) < Math.min(34, twBoss.radius - 18)) {
+              m.x += Math.sin(m.wanderAngle) * m.def.speed * 0.38 * dt;
+              m.z += Math.cos(m.wanderAngle) * m.def.speed * 0.38 * dt;
+              m.y = twBoss.intY + (m.speciesId === 'boss_gwaejangeo' ? 1.0 : 0);
+              m.rotY = lerpAngle(m.rotY || 0, m.wanderAngle, dt * 6); m.speed = m.def.speed * 0.38;
+            } else {
+              m.wanderAngle = Math.atan2(m.homeX - m.x, m.homeZ - m.z);
+            }
+          } else if (m.forcedY !== null) {
+            const R = window.GameData.REGIONS.sky;
+            if (Math.hypot(tx - R.cx, tz - R.cz) < R.radius - 6) {
+              m.x += Math.sin(m.wanderAngle) * m.def.speed * 0.35 * dt;
+              m.z += Math.cos(m.wanderAngle) * m.def.speed * 0.35 * dt;
+              m.y = R.skyY + 0.8; m.rotY = lerpAngle(m.rotY || 0, m.wanderAngle, dt * 6); m.speed = m.def.speed * 0.35;
+            } else { m.isResting = true; m.speed = 0; }
+          } else moveEntityToward(m, tx, tz, m.def.speed * 0.38, dt, m.def.flyer || m.def.swimmer);
+        }
       }
       m.model.group.position.set(m.x, m.y, m.z); m.model.group.rotation.y = m.rotY;
-      m.model.animate(dt, t, m.speed || 3, m.state === 'aggro');
+      m.model.animate(dt, t, m.speed || 0, m.state === 'aggro');
     }
 
     if (nearestBoss && state.activeBoss !== nearestBoss) {
@@ -6665,7 +6734,7 @@ window.GameEngine = (function () {
     const ridingDef = ridingRec ? window.GameData.SPECIES[ridingRec.speciesId] : null;
     const buffMult = p.palBuffTimer > 0 ? 1.18 : 1.0;
     const wantSprint = ((keys['ShiftLeft'] || keys['ShiftRight']) || touchInput.sprint) && (mx !== 0 || mz !== 0) && p.stamina > 2;
-    let moveSpd = (wantSprint ? 30 : 18) * buffMult;
+    let moveSpd = (p.isSwimming ? (wantSprint ? 22 : 14.5) : (wantSprint ? 30 : 18)) * buffMult;
     if (ridingDef) moveSpd = Math.max(moveSpd, ridingDef.speed * 2.4 * buffMult);
     if (p.dodgeTimer > 0) moveSpd = 38;
 
@@ -6677,7 +6746,8 @@ window.GameEngine = (function () {
       const wx = mx * cosY + mz * sinY, wz = -mx * sinY + mz * cosY;
       p.vx = wx * moveSpd * mag; p.vz = wz * moveSpd * mag; p.rotY = Math.atan2(wx, wz);
     } else if (p.dodgeTimer <= 0) {
-      p.vx *= Math.max(0, 1 - 12 * dt); p.vz *= Math.max(0, 1 - 12 * dt);
+      p.vx *= Math.max(0, 1 - (p.isSwimming ? 5.5 : 12) * dt);
+      p.vz *= Math.max(0, 1 - (p.isSwimming ? 5.5 : 12) * dt);
     }
 
     const isFlyingMount = ridingDef && ridingDef.flyer;
@@ -6689,6 +6759,19 @@ window.GameEngine = (function () {
       if (wantJump) p.vy = 16;
       else if (wantDescend) p.vy = -14;
       else p.vy *= Math.max(0, 1 - 6 * dt);
+    } else if (p.isSwimming) {
+      if (wantJump) {
+        p.vy = 13.8;
+        p.isSwimming = false;
+        p.onGround = false;
+        window.GameAudio.jump();
+        spawnBurst(p.x, 0.3, p.z, 0xb8f4ff, 12, 7);
+      } else if (wantDescend) {
+        p.vy = -8;
+      } else {
+        const surfY = -0.95 + Math.sin(state.totalTime * 2.8) * 0.14;
+        p.vy = (surfY - p.y) * 7.5;
+      }
     } else {
       if (wantJump && p.onGround) { p.vy = state.upgrades.skyWings ? 20.5 : 14.0; p.onGround = false; window.GameAudio.jump(); }
       if (!p.onGround && wantJump && p.vy < -0.5 && p.stamina > 1 && !ridingDef) {
@@ -6701,7 +6784,7 @@ window.GameEngine = (function () {
       }
     }
 
-    if (wantSprint && !p.isGliding && !ridingDef) p.stamina = Math.max(0, p.stamina - 16 * dt);
+    if (wantSprint && !p.isGliding && !ridingDef) p.stamina = Math.max(0, p.stamina - (p.isSwimming ? 8 : 16) * dt);
     else if (!p.isGliding && p.dodgeTimer <= 0) p.stamina = Math.min(p.maxStamina, p.stamina + 28 * dt);
 
     const rawNx = Math.max(-440, Math.min(440, p.x + p.vx * dt));
@@ -6720,22 +6803,46 @@ window.GameEngine = (function () {
         if (topY > groundY) groundY = topY;
       }
     }
-    const floorY = Math.max(canSwim || isFlyingMount ? 0.35 : -0.35, groundY);
+
+    const wasSwimming = p.isSwimming;
     p.x = nx; p.z = nz; p.y += p.vy * dt;
-    if (p.y <= floorY) { p.y = floorY; p.vy = 0; p.onGround = true; p.isGliding = false; }
-    else if (isFlyingMount) {
-      const curTw = (window.GameWorld.TOWERS || []).find(tw => tw.id === activeZone);
-      const maxFlyY = curTw ? curTw.intY + 52 : (activeZone === 'worldtree' ? 245 : 85);
-      p.y = Math.min(maxFlyY, p.y); p.onGround = false;
+
+    if (activeZone === 'outside' && !ridingDef && groundY < -0.55 && p.y <= 0.15) {
+      p.isSwimming = true;
+      p.onGround = false;
+      p.isGliding = false;
+      const minWaterY = Math.max(groundY + 0.3, -2.5);
+      if (p.y < minWaterY) { p.y = minWaterY; p.vy = Math.max(0, p.vy); }
+      if (!wasSwimming) {
+        window.GameAudio.fishCast();
+        spawnBurst(p.x, 0.25, p.z, 0xa8f2ff, 14, 7);
+        if (p.swimSplashCd <= 0) {
+          p.swimSplashCd = 12;
+          window.GameUI.toast('🏊 바다 수영 시작! (Shift/조이스틱 끝으로 빠르게 헤엄 · Space/⬆️로 물 밖 점프!)', 'success');
+        }
+      }
+      if (Math.hypot(p.vx, p.vz) > 2.0 && Math.random() < dt * 11) {
+        spawnBurst(p.x, 0.2, p.z, 0xc8f6ff, 2, 3.5);
+      }
+    } else {
+      p.isSwimming = false;
+      const floorY = Math.max(canSwim || isFlyingMount ? 0.35 : -0.35, groundY);
+      if (p.y <= floorY) { p.y = floorY; p.vy = 0; p.onGround = true; p.isGliding = false; }
+      else if (isFlyingMount) {
+        const curTw = (window.GameWorld.TOWERS || []).find(tw => tw.id === activeZone);
+        const maxFlyY = curTw ? curTw.intY + 52 : (activeZone === 'worldtree' ? 245 : 85);
+        p.y = Math.min(maxFlyY, p.y); p.onGround = false;
+      }
+      else p.onGround = false;
     }
-    else p.onGround = false;
+    if (p.swimSplashCd > 0) p.swimSplashCd -= dt;
 
     const rideOffset = ridingDef ? (ridingDef.id === 'boss_grenwell_trainer' ? 8.2 : (ridingDef.id === 'boss_grenwell' ? 5.6 : (ridingDef.isBoss ? 3.2 : 2.1))) : 0;
     const gunDef = window.GameData.GUNS[state.equippedGun] || window.GameData.GUNS.basic_gun;
     playerModel.group.visible = !cam.firstPerson;
     playerModel.group.position.set(p.x, p.y + rideOffset, p.z);
     playerModel.group.rotation.y = cam.firstPerson ? (cam.yaw + Math.PI) : p.rotY;
-    playerModel.animate(state.totalTime, ridingDef ? 0 : Math.hypot(p.vx, p.vz), p.swingTimer, state.upgrades.goldTools, state.upgrades.skyWings, state.upgrades.radSuit, state.activeTool, gunDef, p.muzzleTimer, p.isGliding, p.dodgeTimer);
+    playerModel.animate(state.totalTime, ridingDef ? 0 : Math.hypot(p.vx, p.vz), p.swingTimer, state.upgrades.goldTools, state.upgrades.skyWings, state.upgrades.radSuit, state.activeTool, gunDef, p.muzzleTimer, p.isGliding, p.dodgeTimer, p.isSwimming);
 
     if (fpWeapon) fpWeapon.update(cam.firstPerson, state.activeTool, gunDef, state.upgrades.goldTools, p.swingTimer, p.muzzleTimer, state.totalTime, Math.hypot(p.vx, p.vz) > 1);
 
