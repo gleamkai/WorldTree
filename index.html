@@ -6033,7 +6033,7 @@ window.GameEngine = (function () {
     sphereMesh.position.set(startX, startY, startZ);
     scene.add(sphereMesh);
 
-    const { monster } = findAimedTarget(42);
+    const { monster } = findAimedTarget(62);
     if (monster) {
       state.projectiles.push({ type: 'sphere', sphereType: stype, mesh: sphereMesh, startX, startY, startZ, target: monster, t: 0, phase: 'fly', wobbleCount: 0, wobbleTimer: 0, chance: 0 });
     } else {
@@ -6225,7 +6225,7 @@ window.GameEngine = (function () {
   function updateBuddies(dt) {
     const t = state.totalTime;
     const MR = (window.GameWorld && window.GameWorld.MINER_RANCH_POS) || { x: 12, z: -165 };
-    const MINER_R = (window.GameData.REGIONS.miner && window.GameData.REGIONS.miner.radius) ? (window.GameData.REGIONS.miner.radius - 10) : 115;
+    const MINER_R = (window.GameData.REGIONS.miner && window.GameData.REGIONS.miner.radius) ? (window.GameData.REGIONS.miner.radius + 10) : 138;
     const isInMiner = (ox, oz) => Math.hypot(ox - MR.x, oz - MR.z) <= MINER_R;
     let partyIndex = 0;
     let storedIndex = 0;
@@ -6260,7 +6260,7 @@ window.GameEngine = (function () {
         }
         if (minerOre) {
           if (minerOreD > 3.5) {
-            moveEntityToward(ent, minerOre.x, minerOre.z, def.speed * 0.58, dt, def.flyer || def.swimmer);
+            moveEntityToward(ent, minerOre.x, minerOre.z, def.speed * 0.72, dt, def.flyer || def.swimmer);
           } else {
             ent.isWorking = true;
             ent.rotY = lerpAngle(ent.rotY || 0, Math.atan2(minerOre.x - ent.x, minerOre.z - ent.z), dt * 8);
@@ -6309,9 +6309,9 @@ window.GameEngine = (function () {
       ent.model.group.visible = true;
 
       const pIdx = partyIndex++;
-      const playerInMiner = activeZone === 'outside' && Math.hypot(state.player.x - MR.x, state.player.z - MR.z) <= MINER_R + 20;
-      const leashDist = (rec.job === 'mine' && playerInMiner) ? 115 : 46;
-      if (Math.hypot(state.player.x - ent.x, state.player.z - ent.z) > leashDist || Math.abs(state.player.y - ent.y) > 25) {
+      const playerInMiner = activeZone === 'outside' && Math.hypot(state.player.x - MR.x, state.player.z - MR.z) <= MINER_R + 95;
+      const leashDist = (rec.job === 'mine' && playerInMiner) ? 190 : (rec.job === 'mine' || rec.job === 'fight' ? 110 : 52);
+      if (Math.hypot(state.player.x - ent.x, state.player.z - ent.z) > leashDist || Math.abs(state.player.y - ent.y) > 35) {
         ent.x = state.player.x + (Math.random() - 0.5) * 6;
         ent.z = state.player.z + (Math.random() - 0.5) * 6;
         ent.y = state.player.y;
@@ -6319,12 +6319,12 @@ window.GameEngine = (function () {
       ent.workCd -= dt;
 
       if (rec.job === 'mine' && worldObj) {
-        // 1. First look for ores nearby around the player (within 30m in same zone)
-        let bestOre = null, bestD = 30;
+        // 1. First look for ores nearby around the player (wide 95m detection range in same zone!)
+        let bestOre = null, bestD = 95;
         for (const o of worldObj.ores) {
           if (o.respawnTimer > 0 || !o.mesh.visible) continue;
           const d = Math.hypot(o.x - state.player.x, o.z - state.player.z);
-          if (d < bestD && Math.abs(o.y - state.player.y) < 12) { bestD = d; bestOre = o; }
+          if (d < bestD && Math.abs(o.y - state.player.y) < 28) { bestD = d; bestOre = o; }
         }
         // 2. If NO ore is nearby, search for ores ONLY inside 광부의 천국!
         if (!bestOre && playerInMiner) {
@@ -6337,7 +6337,7 @@ window.GameEngine = (function () {
         }
         if (bestOre) {
           if (Math.hypot(bestOre.x - ent.x, bestOre.z - ent.z) > 3.2) {
-            moveEntityToward(ent, bestOre.x, bestOre.z, def.speed, dt, def.flyer || def.swimmer);
+            moveEntityToward(ent, bestOre.x, bestOre.z, def.speed * 1.15, dt, def.flyer || def.swimmer);
           } else {
             ent.isWorking = true; ent.rotY = lerpAngle(ent.rotY || 0, Math.atan2(bestOre.x - ent.x, bestOre.z - ent.z), dt * 9); ent.speed = 0;
             if (ent.workCd <= 0) { ent.workCd = 0.85; hitOre(bestOre, def.minePower, `${def.emoji}${rec.name}`); }
@@ -6349,11 +6349,11 @@ window.GameEngine = (function () {
       }
 
       if (rec.job === 'fight') {
-        let bestMon = null, bestD = 32;
+        let bestMon = null, bestD = 85;
         for (const m of state.wildMonsters) {
-          if (m.respawnTimer > 0 || m.capturing) continue;
+          if (m.respawnTimer > 0 || m.capturing || !m.model.group.visible) continue;
           const d = Math.hypot(m.x - state.player.x, m.z - state.player.z);
-          if (d < bestD && Math.abs(m.y - state.player.y) < 14) { bestD = d; bestMon = m; }
+          if (d < bestD && Math.abs(m.y - state.player.y) < 28) { bestD = d; bestMon = m; }
         }
         if (bestMon) {
           if (Math.hypot(bestMon.x - ent.x, bestMon.z - ent.z) > 4.2) {
@@ -8194,7 +8194,7 @@ window.GameEngine = (function () {
       hudTimer += dt;
       if (hudTimer >= 0.08 && window.GameUI) {
         hudTimer = 0;
-        window.GameUI.updateHUD(findAimedTarget(22));
+        window.GameUI.updateHUD(findAimedTarget(55));
       }
     } else {
       const ang = state.totalTime * 0.16;
