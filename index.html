@@ -6225,6 +6225,8 @@ window.GameEngine = (function () {
   function updateBuddies(dt) {
     const t = state.totalTime;
     const MR = (window.GameWorld && window.GameWorld.MINER_RANCH_POS) || { x: 12, z: -165 };
+    const MINER_R = (window.GameData.REGIONS.miner && window.GameData.REGIONS.miner.radius) ? (window.GameData.REGIONS.miner.radius - 10) : 115;
+    const isInMiner = (ox, oz) => Math.hypot(ox - MR.x, oz - MR.z) <= MINER_R;
     let partyIndex = 0;
     let storedIndex = 0;
 
@@ -6245,7 +6247,35 @@ window.GameEngine = (function () {
         storedIndex++;
         ent.model.group.visible = (activeZone === 'outside');
         if (!ent.model.group.visible) continue;
-        // Natural Miner's Paradise AI: stroll to a spot, rest/idle peacefully, or mine nearby ore (NO spinning in circles!)
+        ent.workCd -= dt;
+
+        // Stored monsters search & mine ores ONLY inside 광부의 천국!
+        let minerOre = null, minerOreD = Infinity;
+        if (worldObj && worldObj.ores) {
+          for (const o of worldObj.ores) {
+            if (o.respawnTimer > 0 || o.isInterior || !isInMiner(o.x, o.z)) continue;
+            const d = Math.hypot(o.x - ent.x, o.z - ent.z);
+            if (d < minerOreD) { minerOreD = d; minerOre = o; }
+          }
+        }
+        if (minerOre) {
+          if (minerOreD > 3.5) {
+            moveEntityToward(ent, minerOre.x, minerOre.z, def.speed * 0.58, dt, def.flyer || def.swimmer);
+          } else {
+            ent.isWorking = true;
+            ent.rotY = lerpAngle(ent.rotY || 0, Math.atan2(minerOre.x - ent.x, minerOre.z - ent.z), dt * 8);
+            ent.speed = 0;
+            if (ent.workCd <= 0) {
+              ent.workCd = 1.4;
+              hitOre(minerOre, Math.max(8, Math.round(def.minePower * 0.5)), `${def.emoji}${rec.name}`);
+            }
+          }
+          ent.model.group.position.set(ent.x, ent.y, ent.z); ent.model.group.rotation.y = ent.rotY;
+          ent.model.animate(dt, t, ent.speed, ent.isWorking);
+          continue;
+        }
+
+        // If no ores currently spawned inside 광부의 천국, rest or stroll gently inside 광부의 천국
         if (ent.roamTimer === undefined) {
           ent.roamTimer = 1.5 + Math.random() * 3.0;
           ent.roamMode = 'idle';
@@ -6273,13 +6303,15 @@ window.GameEngine = (function () {
           ent.roamMode = 'idle';
         }
         ent.model.group.position.set(ent.x, ent.y, ent.z); ent.model.group.rotation.y = ent.rotY;
-        ent.model.animate(dt, t, ent.speed, ent.speed < 0.2 && (storedIndex % 2 === 0));
+        ent.model.animate(dt, t, ent.speed, false);
         continue;
       }
       ent.model.group.visible = true;
 
       const pIdx = partyIndex++;
-      if (Math.hypot(state.player.x - ent.x, state.player.z - ent.z) > 46 || Math.abs(state.player.y - ent.y) > 25) {
+      const playerInMiner = activeZone === 'outside' && Math.hypot(state.player.x - MR.x, state.player.z - MR.z) <= MINER_R + 20;
+      const leashDist = (rec.job === 'mine' && playerInMiner) ? 115 : 46;
+      if (Math.hypot(state.player.x - ent.x, state.player.z - ent.z) > leashDist || Math.abs(state.player.y - ent.y) > 25) {
         ent.x = state.player.x + (Math.random() - 0.5) * 6;
         ent.z = state.player.z + (Math.random() - 0.5) * 6;
         ent.y = state.player.y;
@@ -6287,17 +6319,27 @@ window.GameEngine = (function () {
       ent.workCd -= dt;
 
       if (rec.job === 'mine' && worldObj) {
+        // 1. First look for ores nearby around the player (within 30m in same zone)
         let bestOre = null, bestD = 30;
         for (const o of worldObj.ores) {
-          if (o.respawnTimer > 0) continue;
+          if (o.respawnTimer > 0 || !o.mesh.visible) continue;
           const d = Math.hypot(o.x - state.player.x, o.z - state.player.z);
           if (d < bestD && Math.abs(o.y - state.player.y) < 12) { bestD = d; bestOre = o; }
+        }
+        // 2. If NO ore is nearby, search for ores ONLY inside 광부의 천국!
+        if (!bestOre && playerInMiner) {
+          let bestMinerD = Infinity;
+          for (const o of worldObj.ores) {
+            if (o.respawnTimer > 0 || o.isInterior || !isInMiner(o.x, o.z)) continue;
+            const d = Math.hypot(o.x - ent.x, o.z - ent.z);
+            if (d < bestMinerD) { bestMinerD = d; bestOre = o; }
+          }
         }
         if (bestOre) {
           if (Math.hypot(bestOre.x - ent.x, bestOre.z - ent.z) > 3.2) {
             moveEntityToward(ent, bestOre.x, bestOre.z, def.speed, dt, def.flyer || def.swimmer);
           } else {
-            ent.isWorking = true; ent.rotY = Math.atan2(bestOre.x - ent.x, bestOre.z - ent.z); ent.speed = 0;
+            ent.isWorking = true; ent.rotY = lerpAngle(ent.rotY || 0, Math.atan2(bestOre.x - ent.x, bestOre.z - ent.z), dt * 9); ent.speed = 0;
             if (ent.workCd <= 0) { ent.workCd = 0.85; hitOre(bestOre, def.minePower, `${def.emoji}${rec.name}`); }
           }
           ent.model.group.position.set(ent.x, ent.y, ent.z); ent.model.group.rotation.y = ent.rotY;
