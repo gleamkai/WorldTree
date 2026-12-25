@@ -1589,10 +1589,10 @@ body.mobile-ui .build-slot { flex: 0 0 auto; min-width: 66px; padding: 4px 6px; 
   <div id="modal-storage" class="modal hidden">
     <div class="modal-card glass modal-wide">
       <div class="modal-header">
-        <h2>📦 광부의 천국 괴물 보관장치</h2>
+        <h2>📦 마을 괴물 보관장치</h2>
         <button class="modal-close" data-close="modal-storage">✕</button>
       </div>
-      <p class="modal-desc">포획한 괴물들은 <b>광부의 천국</b>의 괴물 보관장치 주변에서 살며 자동으로 금과 철을 캐요! 보관장치를 업그레이드하면 더 많은 괴물을 보관할 수 있어요. (단축키: <b>K</b>)</p>
+      <p class="modal-desc">마을 가운데의 <b>괴물 보관장치</b>에서 포획한 괴물들을 관리하고 업그레이드할 수 있어요! 보관된 괴물들은 <b>광부의 천국</b>에서 자유롭게 지내며 자동으로 금과 철을 캐요. (단축키: <b>K</b>)</p>
 
       <div class="storage-hero-box">
         <div class="storage-hero-top">
@@ -2398,8 +2398,9 @@ window.GameWorld = (function () {
   const SKY_BRIDGE = { x0: -108, z0: -190, y0: 7.5, x1: -198, z1: -214, y1: 42.2, halfWidth: 7.0 };
   // Grand Ocean Wooden Pier Bridge to 고래의 집!
   const WHALE_BRIDGE = { x0: -152, x1: -236, z: 24, y: 2.5, halfWidth: 6.0 };
-  // Monster Storage Device Hub right in the center of 광부의 천국!
-  const STORAGE_POS = { x: 12, z: -165 };
+  // Monster Storage Device sits cleanly in the center of the Village; captured monsters live & mine in 광부의 천국!
+  const STORAGE_POS = { x: 0, z: -295 };
+  const MINER_RANCH_POS = { x: 12, z: -165 };
 
   // MASSIVE World Tree Secret Interior Sanctum (radius 150 — 300m-wide hidden world inside the World Tree!)
   const TREE_INTERIOR = {
@@ -3068,10 +3069,10 @@ window.GameWorld = (function () {
     const anvil = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.0, 1.2), new THREE.MeshStandardMaterial({ color: 0xffd23b, metalness: 0.7, roughness: 0.25, emissive: 0x553b00 })); anvil.position.y = 2.2; bench.add(anvil);
     bench.position.set(R.cx + 7, baseY + 0.25, R.cz - 5); group.add(bench);
 
-    const fire = new THREE.Mesh(new THREE.ConeGeometry(1.2, 2.6, 6), new THREE.MeshStandardMaterial({ color: 0xff7b24, emissive: 0xff4d00 }));
-    fire.position.set(R.cx, baseY + 1.4, R.cz); group.add(fire);
-    const fireLight = new THREE.PointLight(0xffa447, 2.0, 48);
-    fireLight.position.set(R.cx, baseY + 4, R.cz); group.add(fireLight);
+    const fire = new THREE.Mesh(new THREE.ConeGeometry(1.1, 2.2, 6), new THREE.MeshStandardMaterial({ color: 0xff7b24, emissive: 0xff4d00 }));
+    fire.position.set(R.cx - 8, baseY + 1.2, R.cz - 5); group.add(fire);
+    const fireLight = new THREE.PointLight(0xffa447, 1.8, 42);
+    fireLight.position.set(R.cx - 8, baseY + 3.6, R.cz - 5); group.add(fireLight);
 
     scene.add(group);
     return { group, fire };
@@ -3327,10 +3328,10 @@ window.GameWorld = (function () {
     return TOWERS.map(tw => createSingleBossTower(scene, tw));
   }
 
-  // ===== 3D MONSTER STORAGE DEVICE IN 광부의 천국 (Visually upgrades Lv.1 -> Lv.5!) =====
+  // ===== 3D MONSTER STORAGE DEVICE IN VILLAGE CENTER (Moderate, well-proportioned size, upgrades Lv.1 -> Lv.5!) =====
   function createMonsterStorageDevice(scene) {
     const sx = STORAGE_POS.x, sz = STORAGE_POS.z;
-    const baseY = getBaseTerrainHeight(sx, sz);
+    const baseY = getBaseTerrainHeight(sx, sz) + 0.3;
     const group = new THREE.Group();
     group.position.set(sx, baseY, sz);
 
@@ -3339,66 +3340,60 @@ window.GameWorld = (function () {
     const glowMat = new THREE.MeshStandardMaterial({ color: 0x52f2ff, emissive: 0x1ac8ff, emissiveIntensity: 0.9, roughness: 0.15 });
     const glassMat = new THREE.MeshStandardMaterial({ color: 0x99f6ff, emissive: 0x2299cc, emissiveIntensity: 0.45, transparent: true, opacity: 0.55, roughness: 0.1 });
 
-    // Wide hexagonal tech platform + monster ranch boundary ring
-    const basePad = new THREE.Mesh(new THREE.CylinderGeometry(11.5, 13.0, 1.1, 8), metalMat);
-    basePad.position.y = 0.25; basePad.receiveShadow = true; group.add(basePad);
-    const innerPad = new THREE.Mesh(new THREE.CylinderGeometry(8.2, 9.0, 0.5, 8), trimMat);
-    innerPad.position.y = 0.85; innerPad.receiveShadow = true; group.add(innerPad);
-    const ranchRing = new THREE.Mesh(new THREE.TorusGeometry(28, 0.42, 8, 48), glowMat);
-    ranchRing.rotation.x = Math.PI / 2; ranchRing.position.y = 0.6; group.add(ranchRing);
+    // Clean, compact octagonal tech base right on the Village central plaza
+    const basePad = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.8, 0.55, 8), metalMat);
+    basePad.position.y = 0.28; basePad.receiveShadow = true; group.add(basePad);
+    const innerPad = new THREE.Mesh(new THREE.CylinderGeometry(3.0, 3.3, 0.28, 8), trimMat);
+    innerPad.position.y = 0.62; innerPad.receiveShadow = true; group.add(innerPad);
 
-    // Central Monster Storage Capsule Core
-    const ped = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 4.2, 2.2, 10), metalMat);
-    ped.position.y = 2.0; ped.castShadow = true; group.add(ped);
-    const capsule = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.5, 7.6, 16), glassMat);
-    capsule.position.y = 6.9; group.add(capsule);
-    const capTop = new THREE.Mesh(new THREE.CylinderGeometry(3.5, 2.8, 1.5, 10), trimMat);
-    capTop.position.y = 11.2; group.add(capTop);
-    const spire = new THREE.Mesh(new THREE.ConeGeometry(2.1, 4.2, 8), metalMat);
-    spire.position.y = 14.0; group.add(spire);
+    // Moderate-sized Central Monster Storage Capsule Core (~7.2m total height)
+    const ped = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.9, 1.1, 10), metalMat);
+    ped.position.y = 1.25; ped.castShadow = true; group.add(ped);
+    const capsule = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.25, 3.6, 16), glassMat);
+    capsule.position.y = 3.55; group.add(capsule);
+    const capTop = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.35, 0.75, 10), trimMat);
+    capTop.position.y = 5.65; group.add(capTop);
+    const spire = new THREE.Mesh(new THREE.ConeGeometry(0.95, 1.8, 8), metalMat);
+    spire.position.y = 6.9; group.add(spire);
 
     // Spinning Holographic Capture Core inside the glass capsule
-    const holoCore = new THREE.Mesh(new THREE.OctahedronGeometry(1.75, 0), glowMat);
-    holoCore.position.y = 6.9; group.add(holoCore);
-    const holoOrbit = new THREE.Mesh(new THREE.TorusGeometry(2.8, 0.18, 8, 24), trimMat);
-    holoOrbit.position.y = 6.9; group.add(holoOrbit);
+    const holoCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.85, 0), glowMat);
+    holoCore.position.y = 3.55; group.add(holoCore);
+    const holoOrbit = new THREE.Mesh(new THREE.TorusGeometry(1.4, 0.1, 8, 24), trimMat);
+    holoOrbit.position.y = 3.55; group.add(holoOrbit);
 
-    // 6 Surrounding Tech Pylons around the platform
+    // 4 Sleek Corner Tech Pylons around the compact pad
     const pylons = [];
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      const px = Math.cos(a) * 9.8, pz = Math.sin(a) * 9.8;
-      const pil = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.75, 6.2, 6), metalMat);
-      pil.position.set(px, 3.3, pz); pil.castShadow = true; group.add(pil);
-      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.75, 10, 10), glowMat);
-      orb.position.set(px, 6.8, pz); group.add(orb);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      const px = Math.cos(a) * 3.7, pz = Math.sin(a) * 3.7;
+      const pil = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, 2.8, 6), metalMat);
+      pil.position.set(px, 1.75, pz); pil.castShadow = true; group.add(pil);
+      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.36, 10, 10), glowMat);
+      orb.position.set(px, 3.35, pz); group.add(orb);
       pylons.push(orb);
     }
 
-    // 5 Upgradeable Glowing Halo Rings (Lv.1 -> Lv.5 visual expansion!)
+    // 5 Upgradeable Glowing Halo Rings (compact & elegant Lv.1 -> Lv.5 visual evolution!)
     const ringColors = [0x52f2ff, 0x6bffa8, 0xffd84d, 0x9970ff, 0xff6b9d];
     const upgradeRings = [];
     for (let lv = 0; lv < 5; lv++) {
       const rMat = new THREE.MeshStandardMaterial({
         color: ringColors[lv], emissive: ringColors[lv], emissiveIntensity: 0.95, roughness: 0.18
       });
-      const rMesh = new THREE.Mesh(new THREE.TorusGeometry(3.6 + lv * 1.15, 0.24, 8, 32), rMat);
+      const rMesh = new THREE.Mesh(new THREE.TorusGeometry(1.75 + lv * 0.42, 0.12, 8, 28), rMat);
       rMesh.rotation.x = Math.PI / 2;
-      rMesh.position.y = 12.6 + lv * 1.9;
+      rMesh.position.y = 6.2 + lv * 0.72;
       rMesh.visible = (lv === 0);
       group.add(rMesh);
       upgradeRings.push(rMesh);
     }
 
-    // Bright Sky Beacon so player can spot the Storage Device across 광부의 천국!
-    const beacon = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.9, 2.2, 95, 8, 1, true),
-      new THREE.MeshBasicMaterial({ color: 0x52f2ff, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
-    );
-    beacon.position.y = 60; group.add(beacon);
+    const storageLight = new THREE.PointLight(0x52f2ff, 1.4, 22);
+    storageLight.position.y = 4.5; group.add(storageLight);
 
     scene.add(group);
-    return { group, holoCore, holoOrbit, upgradeRings, pylons, beacon };
+    return { group, holoCore, holoOrbit, upgradeRings, pylons };
   }
 
   function createBiomeProps(scene) {
@@ -3664,7 +3659,7 @@ window.GameWorld = (function () {
     };
   }
 
-  return { WORLD_SIZE, TREE_INTERIOR, TOWER_INTERIOR, TOWERS, STORAGE_POS, getBaseTerrainHeight, getWalkableHeight, getRegionAt, build };
+  return { WORLD_SIZE, TREE_INTERIOR, TOWER_INTERIOR, TOWERS, STORAGE_POS, MINER_RANCH_POS, getBaseTerrainHeight, getWalkableHeight, getRegionAt, build };
 })();
 
 </script>
@@ -5161,7 +5156,7 @@ window.GameEngine = (function () {
     if (rec.entity) return;
     const def = window.GameData.SPECIES[rec.speciesId];
     const model = window.GameCreatures.createCreatureMesh(def, true);
-    const SP = (window.GameWorld && window.GameWorld.STORAGE_POS) || window.GameData.REGIONS.miner;
+    const MR = (window.GameWorld && window.GameWorld.MINER_RANCH_POS) || window.GameData.REGIONS.miner;
     let sx, sy, sz;
     if (pos && rec.inParty) { sx = pos.x; sy = pos.y; sz = pos.z; }
     else if (rec.inParty) {
@@ -5171,7 +5166,7 @@ window.GameEngine = (function () {
     } else {
       const ang = Math.random() * Math.PI * 2;
       const rad = 12 + Math.random() * 14;
-      sx = SP.x + Math.cos(ang) * rad; sz = SP.z + Math.sin(ang) * rad;
+      sx = MR.x + Math.cos(ang) * rad; sz = MR.z + Math.sin(ang) * rad;
       sy = window.GameWorld.getBaseTerrainHeight(sx, sz);
     }
     model.group.position.set(sx, sy, sz);
@@ -5739,7 +5734,7 @@ window.GameEngine = (function () {
 
   function updateBuddies(dt) {
     const t = state.totalTime;
-    const SP = (window.GameWorld && window.GameWorld.STORAGE_POS) || { x: 12, z: -165 };
+    const MR = (window.GameWorld && window.GameWorld.MINER_RANCH_POS) || { x: 12, z: -165 };
     let partyIndex = 0;
     let storedIndex = 0;
 
@@ -5762,7 +5757,7 @@ window.GameEngine = (function () {
         if (!ent.model.group.visible) continue;
         const ring = 12 + (sIdx % 4) * 4.5;
         const ang = t * (0.28 + (sIdx % 3) * 0.08) + sIdx * 1.15;
-        moveEntityToward(ent, SP.x + Math.cos(ang) * ring, SP.z + Math.sin(ang) * ring, def.speed * 0.48, dt, false);
+        moveEntityToward(ent, MR.x + Math.cos(ang) * ring, MR.z + Math.sin(ang) * ring, def.speed * 0.48, dt, false);
         ent.model.group.position.set(ent.x, ent.y, ent.z); ent.model.group.rotation.y = ent.rotY;
         ent.model.animate(dt, t, ent.speed, true);
         continue;
@@ -6334,7 +6329,7 @@ window.GameEngine = (function () {
         const ms = worldObj.monsterStorage;
         if (ms.holoCore) {
           ms.holoCore.rotation.y = t * 1.8;
-          ms.holoCore.position.y = 6.9 + Math.sin(t * 2.8) * 0.45;
+          ms.holoCore.position.y = 3.55 + Math.sin(t * 2.8) * 0.25;
         }
         if (ms.holoOrbit) {
           ms.holoOrbit.rotation.x = t * 1.1;
@@ -6475,13 +6470,13 @@ window.GameEngine = (function () {
     }
     if (regionId === 'storage' && window.GameWorld.STORAGE_POS) {
       const SP = window.GameWorld.STORAGE_POS;
-      const tx = SP.x, tz = SP.z - 19;
-      const ty = window.GameWorld.getBaseTerrainHeight(tx, tz) + 1.5;
+      const tx = SP.x, tz = SP.z + 11;
+      const ty = window.GameWorld.getBaseTerrainHeight(tx, tz) + 1.2;
       state.player.x = tx; state.player.y = ty; state.player.z = tz; state.player.vy = 0;
-      cam.yaw = Math.PI;
+      cam.yaw = 0;
       activeZone = 'outside'; syncInteriorVisibility();
-      spawnBurst(tx, ty + 1.5, tz, 0x52f2ff, 20, 8);
-      window.GameUI.toast('📦 광부의 천국 [괴물 보관장치] 앞으로 이동했어요!', 'gold');
+      spawnBurst(tx, ty + 1.5, tz, 0x52f2ff, 18, 7);
+      window.GameUI.toast('📦 마을 중앙 [괴물 보관장치] 앞으로 이동했어요!', 'gold');
       return;
     }
     const R = window.GameData.REGIONS[regionId];
@@ -6536,12 +6531,12 @@ window.GameEngine = (function () {
       }
       if (state.ridingBuddyUid === rec.uid) state.ridingBuddyUid = null;
       rec.inParty = false;
-      const SP = (window.GameWorld && window.GameWorld.STORAGE_POS) || { x: 12, z: -165 };
+      const MR = (window.GameWorld && window.GameWorld.MINER_RANCH_POS) || { x: 12, z: -165 };
       if (rec.entity) {
         const ang = Math.random() * Math.PI * 2;
         const rad = 12 + Math.random() * 12;
-        rec.entity.x = SP.x + Math.cos(ang) * rad;
-        rec.entity.z = SP.z + Math.sin(ang) * rad;
+        rec.entity.x = MR.x + Math.cos(ang) * rad;
+        rec.entity.z = MR.z + Math.sin(ang) * rad;
         rec.entity.y = window.GameWorld.getBaseTerrainHeight(rec.entity.x, rec.entity.z);
         rec.entity.model.group.position.set(rec.entity.x, rec.entity.y, rec.entity.z);
       }
@@ -6564,7 +6559,7 @@ window.GameEngine = (function () {
     if (party.length === 0) { window.GameUI.toast('지금 따라다니는 괴물이 없어요!', 'warn'); return 0; }
     let moved = 0;
     const cap = getStorageCapacity();
-    const SP = (window.GameWorld && window.GameWorld.STORAGE_POS) || { x: 12, z: -165 };
+    const MR = (window.GameWorld && window.GameWorld.MINER_RANCH_POS) || { x: 12, z: -165 };
     for (const rec of party) {
       if (getStoredCount() >= cap) break;
       if (state.ridingBuddyUid === rec.uid) state.ridingBuddyUid = null;
@@ -6572,8 +6567,8 @@ window.GameEngine = (function () {
       if (rec.entity) {
         const ang = Math.random() * Math.PI * 2;
         const rad = 12 + Math.random() * 12;
-        rec.entity.x = SP.x + Math.cos(ang) * rad;
-        rec.entity.z = SP.z + Math.sin(ang) * rad;
+        rec.entity.x = MR.x + Math.cos(ang) * rad;
+        rec.entity.z = MR.z + Math.sin(ang) * rad;
         rec.entity.y = window.GameWorld.getBaseTerrainHeight(rec.entity.x, rec.entity.z);
         rec.entity.model.group.position.set(rec.entity.x, rec.entity.y, rec.entity.z);
       }
@@ -7865,7 +7860,7 @@ window.GameUI = (function () {
     // Storage Device teleport button in Map modal!
     const storageBtn = document.createElement('button');
     storageBtn.className = 'sm-btn active-btn'; storageBtn.style.flex = '0 1 auto';
-    storageBtn.textContent = '📦 괴물 보관장치 (광부의 천국)';
+    storageBtn.textContent = '📦 괴물 보관장치 (마을 중앙)';
     storageBtn.addEventListener('click', () => { window.GameEngine.teleportToRegion('storage'); closeAllModals(); });
     row.appendChild(storageBtn);
 
