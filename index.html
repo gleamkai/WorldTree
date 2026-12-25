@@ -471,6 +471,7 @@ body.photoreal-on #cinema-vignette {
 }
 .action-btn:hover { background: rgba(255, 255, 255, 0.22); }
 .inv-btn { background: linear-gradient(135deg, rgba(80, 155, 255, 0.52), rgba(110, 82, 235, 0.52)); border-color: #88d2ff; }
+.storage-btn { background: linear-gradient(135deg, rgba(35, 195, 225, 0.55), rgba(35, 115, 210, 0.55)); border-color: #78f0ff; }
 .build-btn { background: linear-gradient(135deg, rgba(255, 130, 65, 0.58), rgba(215, 70, 55, 0.55)); border-color: #ffb17a; }
 .build-btn.active { box-shadow: 0 0 16px rgba(255, 195, 75, 0.65); border-color: #ffe266; }
 .craft-btn { background: linear-gradient(135deg, rgba(255, 180, 45, 0.45), rgba(225, 110, 20, 0.45)); border-color: #ffd36b; }
@@ -1219,6 +1220,48 @@ body.mobile-ui .build-slot { flex: 0 0 auto; min-width: 66px; padding: 4px 6px; 
 .mp-chat-row { display: flex; gap: 6px; }
 .mp-send-btn { padding: 8px 16px; font-size: 12.5px; }
 
+/* ==================== MONSTER STORAGE DEVICE MODAL ==================== */
+.storage-hero-box {
+  padding: 12px 14px;
+  border-radius: 15px;
+  background: linear-gradient(135deg, rgba(20, 72, 115, 0.52), rgba(18, 108, 128, 0.42));
+  border: 1.5px solid rgba(98, 238, 255, 0.52);
+  margin-bottom: 12px;
+}
+.storage-hero-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.storage-tier-title { font-size: 15px; color: #e8fcff; display: flex; align-items: center; gap: 6px; }
+.storage-tier-desc { font-size: 11.5px; color: #bdeeff; margin-top: 2px; }
+.storage-cap-track { height: 18px; margin-bottom: 10px; }
+.storage-upgrade-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+.storage-next-info { font-size: 12px; color: #e6f5ff; line-height: 1.45; flex: 1 1 220px; }
+.storage-upg-btn { padding: 9px 14px; font-size: 12.5px; white-space: nowrap; }
+.storage-upg-btn:disabled { background: rgba(255, 255, 255, 0.14); color: #8da6c2; box-shadow: none; cursor: not-allowed; }
+.storage-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #a6e3ff;
+  margin-bottom: 7px;
+}
+
 </style>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"
           onerror="var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';s.onerror=function(){var s2=document.createElement('script');s2.src='https://unpkg.com/three@0.128.0/build/three.min.js';document.head.appendChild(s2);};document.head.appendChild(s);"></script>
@@ -1351,8 +1394,8 @@ body.mobile-ui .build-slot { flex: 0 0 auto; min-width: 66px; padding: 4px 6px; 
         <button id="btn-ride-toggle" class="chip-btn" title="동료 타기/내리기 (G)">🏇 타기 (G)</button>
       </div>
       <div id="party-slots" class="party-slots"></div>
-      <div id="base-worker-pill" class="base-worker-pill glass">
-        🏠 마을 일꾼: <b id="base-worker-count">0</b>마리 · 자동 채굴/생산 가동중
+      <div id="base-worker-pill" class="base-worker-pill glass" style="cursor:pointer" title="광부의 천국 괴물 보관장치 열기 (K)">
+        📦 광부의 천국 보관: <b id="base-worker-count">0</b>/<b id="storage-cap-hud">6</b>마리 · 자동 채굴중
       </div>
     </div>
 
@@ -1401,6 +1444,7 @@ body.mobile-ui .build-slot { flex: 0 0 auto; min-width: 66px; padding: 4px 6px; 
         </button>
         <div class="hotbar-divider"></div>
         <button id="btn-open-build" class="action-btn build-btn" title="집 짓기 모드 켜기/끄기 (C)">🏠 집 짓기 (C)</button>
+        <button id="btn-open-storage" class="action-btn storage-btn" title="광부의 천국 괴물 보관장치 & 업그레이드 (K)">📦 보관</button>
         <button id="btn-open-inv" class="action-btn inv-btn" title="인벤토리 열기 (I)">🎒 인벤토리</button>
         <button id="btn-open-craft" class="action-btn craft-btn" title="제작대 (B)">🔨 제작</button>
         <button id="btn-open-dex" class="action-btn dex-btn" title="동료 관리 & 도감 (Tab)">📖 도감</button>
@@ -1519,6 +1563,45 @@ body.mobile-ui .build-slot { flex: 0 0 auto; min-width: 66px; padding: 4px 6px; 
         <canvas id="fullmap-canvas" width="460" height="460"></canvas>
       </div>
       <div id="map-teleport-buttons" class="teleport-row"></div>
+    </div>
+  </div>
+
+  <div id="modal-storage" class="modal hidden">
+    <div class="modal-card glass modal-wide">
+      <div class="modal-header">
+        <h2>📦 광부의 천국 괴물 보관장치</h2>
+        <button class="modal-close" data-close="modal-storage">✕</button>
+      </div>
+      <p class="modal-desc">포획한 괴물들은 <b>광부의 천국</b>의 괴물 보관장치 주변에서 살며 자동으로 금과 철을 캐요! 보관장치를 업그레이드하면 더 많은 괴물을 보관할 수 있어요. (단축키: <b>K</b>)</p>
+
+      <div class="storage-hero-box">
+        <div class="storage-hero-top">
+          <div>
+            <div class="storage-tier-title"><span id="storage-tier-icon">📦</span> <b id="storage-tier-name">기본 괴물 보관장치</b> <span id="storage-lv-badge" class="level-badge">Lv.1</span></div>
+            <div id="storage-tier-desc" class="storage-tier-desc">광부의 천국에 최대 6마리 보관 · 자동 채굴 1.0배</div>
+          </div>
+          <button id="btn-go-storage" class="sm-btn" style="flex:0 0 auto">⛏️ 보관장치로 이동</button>
+        </div>
+        <div class="bar-wrap storage-cap-track">
+          <div id="storage-cap-bar" class="bar-fill xp-fill" style="width:0%"></div>
+          <span id="storage-cap-label" class="bar-label">보관 중 0 / 6마리</span>
+        </div>
+        <div id="storage-upgrade-row" class="storage-upgrade-row">
+          <div id="storage-next-info" class="storage-next-info">다음 업그레이드: 최대 12마리</div>
+          <button id="btn-upgrade-storage" class="btn-primary storage-upg-btn">⬆️ 보관장치 업그레이드</button>
+        </div>
+      </div>
+
+      <div class="storage-section-head">
+        <span>🐾 따라다니는 괴물 (<b id="storage-party-cnt">0</b>/4)</span>
+        <button id="btn-store-all-party" class="chip-btn">📦 모두 보관장치에 넣기</button>
+      </div>
+      <div id="storage-party-list" class="buddies-grid"></div>
+
+      <div class="storage-section-head" style="margin-top:14px">
+        <span>📦 광부의 천국 보관 중인 괴물 (<b id="storage-box-cnt">0</b>/<b id="storage-box-cap">6</b>)</span>
+      </div>
+      <div id="storage-box-list" class="buddies-grid"></div>
     </div>
   </div>
 
@@ -2061,7 +2144,7 @@ window.GameData = {
     miner: {
       id: 'miner', name: '광부의 천국', shortName: '광부의 천국', icon: '⛏️',
       cx: 12, cz: -165, radius: 128, color: '#b59467', mapColor: '#d9b179',
-      desc: '구리, 철, 다이아몬드, 그리고 반짝이는 금(Gold) 광맥이 넘쳐나는 천국!'
+      desc: '구리, 철, 다이아몬드, 금(Gold) 광맥이 넘치고 포획한 괴물들이 머무는 [괴물 보관장치]가 있는 천국!'
     },
     worldtree: {
       id: 'worldtree', name: '세계수의 영역', shortName: '세계수', icon: '🌳',
@@ -2101,6 +2184,14 @@ window.GameData = {
     { id: 'key_leviathan', bossId: 'boss_leviathan', name: '심연의 열쇠', icon: '🐲', color: '#54f2ff', bossName: '심연 레비아탄' },
     { id: 'key_gwaejangeo', bossId: 'boss_gwaejangeo', name: '심해의 열쇠', icon: '🐍', color: '#ffe066', bossName: '괴장어' },
     { id: 'key_grenwell', bossId: 'boss_grenwell', name: '고래의 열쇠', icon: '🐋', color: '#5eb8ff', bossName: '그렌웰' }
+  ],
+
+  STORAGE_UPGRADES: [
+    { level: 1, name: '기본 괴물 보관장치', icon: '📦', capacity: 6, yieldMult: 1.0, cost: null, desc: '광부의 천국에 최대 6마리의 괴물을 보관하고 자동 채굴해요!' },
+    { level: 2, name: '구리·철 확장 보관장치', icon: '⚙️', capacity: 12, yieldMult: 1.3, cost: { stone: 6, copper: 5, iron: 4 }, desc: '최대 12마리까지 보관! 광부의 천국 자동 채굴량 1.3배!' },
+    { level: 3, name: '황금 코어 보관장치', icon: '🪙', capacity: 20, yieldMult: 1.7, cost: { gold: 6, iron: 6, copper: 4 }, desc: '최대 20마리까지 보관! 광부의 천국 자동 채굴량 1.7배!' },
+    { level: 4, name: '다이아몬드 대형 보관장치', icon: '💎', capacity: 32, yieldMult: 2.2, cost: { gold: 10, diamond: 4, iron: 8 }, desc: '최대 32마리까지 보관! 광부의 천국 자동 채굴량 2.2배!' },
+    { level: 5, name: '세계수 전설 보관장치', icon: '👑', capacity: 50, yieldMult: 3.0, cost: { gold: 15, diamond: 8, radium: 5 }, desc: '최대 50마리까지 보관! 광부의 천국 자동 채굴량 3배!' }
   ],
 
   ORES: {
@@ -2287,6 +2378,8 @@ window.GameWorld = (function () {
   const SKY_BRIDGE = { x0: -108, z0: -190, y0: 7.5, x1: -198, z1: -214, y1: 42.2, halfWidth: 7.0 };
   // Grand Ocean Wooden Pier Bridge to 고래의 집!
   const WHALE_BRIDGE = { x0: -152, x1: -236, z: 24, y: 2.5, halfWidth: 6.0 };
+  // Monster Storage Device Hub right in the center of 광부의 천국!
+  const STORAGE_POS = { x: 12, z: -165 };
 
   // MASSIVE World Tree Secret Interior Sanctum (radius 150 — 300m-wide hidden world inside the World Tree!)
   const TREE_INTERIOR = {
@@ -3214,6 +3307,80 @@ window.GameWorld = (function () {
     return TOWERS.map(tw => createSingleBossTower(scene, tw));
   }
 
+  // ===== 3D MONSTER STORAGE DEVICE IN 광부의 천국 (Visually upgrades Lv.1 -> Lv.5!) =====
+  function createMonsterStorageDevice(scene) {
+    const sx = STORAGE_POS.x, sz = STORAGE_POS.z;
+    const baseY = getBaseTerrainHeight(sx, sz);
+    const group = new THREE.Group();
+    group.position.set(sx, baseY, sz);
+
+    const metalMat = new THREE.MeshStandardMaterial({ color: 0x3b4d66, metalness: 0.65, roughness: 0.32 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0xffd24d, emissive: 0x7a5000, metalness: 0.75, roughness: 0.22 });
+    const glowMat = new THREE.MeshStandardMaterial({ color: 0x52f2ff, emissive: 0x1ac8ff, emissiveIntensity: 0.9, roughness: 0.15 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x99f6ff, emissive: 0x2299cc, emissiveIntensity: 0.45, transparent: true, opacity: 0.55, roughness: 0.1 });
+
+    // Wide hexagonal tech platform + monster ranch boundary ring
+    const basePad = new THREE.Mesh(new THREE.CylinderGeometry(11.5, 13.0, 1.1, 8), metalMat);
+    basePad.position.y = 0.25; basePad.receiveShadow = true; group.add(basePad);
+    const innerPad = new THREE.Mesh(new THREE.CylinderGeometry(8.2, 9.0, 0.5, 8), trimMat);
+    innerPad.position.y = 0.85; innerPad.receiveShadow = true; group.add(innerPad);
+    const ranchRing = new THREE.Mesh(new THREE.TorusGeometry(28, 0.42, 8, 48), glowMat);
+    ranchRing.rotation.x = Math.PI / 2; ranchRing.position.y = 0.6; group.add(ranchRing);
+
+    // Central Monster Storage Capsule Core
+    const ped = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 4.2, 2.2, 10), metalMat);
+    ped.position.y = 2.0; ped.castShadow = true; group.add(ped);
+    const capsule = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.5, 7.6, 16), glassMat);
+    capsule.position.y = 6.9; group.add(capsule);
+    const capTop = new THREE.Mesh(new THREE.CylinderGeometry(3.5, 2.8, 1.5, 10), trimMat);
+    capTop.position.y = 11.2; group.add(capTop);
+    const spire = new THREE.Mesh(new THREE.ConeGeometry(2.1, 4.2, 8), metalMat);
+    spire.position.y = 14.0; group.add(spire);
+
+    // Spinning Holographic Capture Core inside the glass capsule
+    const holoCore = new THREE.Mesh(new THREE.OctahedronGeometry(1.75, 0), glowMat);
+    holoCore.position.y = 6.9; group.add(holoCore);
+    const holoOrbit = new THREE.Mesh(new THREE.TorusGeometry(2.8, 0.18, 8, 24), trimMat);
+    holoOrbit.position.y = 6.9; group.add(holoOrbit);
+
+    // 6 Surrounding Tech Pylons around the platform
+    const pylons = [];
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const px = Math.cos(a) * 9.8, pz = Math.sin(a) * 9.8;
+      const pil = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.75, 6.2, 6), metalMat);
+      pil.position.set(px, 3.3, pz); pil.castShadow = true; group.add(pil);
+      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.75, 10, 10), glowMat);
+      orb.position.set(px, 6.8, pz); group.add(orb);
+      pylons.push(orb);
+    }
+
+    // 5 Upgradeable Glowing Halo Rings (Lv.1 -> Lv.5 visual expansion!)
+    const ringColors = [0x52f2ff, 0x6bffa8, 0xffd84d, 0x9970ff, 0xff6b9d];
+    const upgradeRings = [];
+    for (let lv = 0; lv < 5; lv++) {
+      const rMat = new THREE.MeshStandardMaterial({
+        color: ringColors[lv], emissive: ringColors[lv], emissiveIntensity: 0.95, roughness: 0.18
+      });
+      const rMesh = new THREE.Mesh(new THREE.TorusGeometry(3.6 + lv * 1.15, 0.24, 8, 32), rMat);
+      rMesh.rotation.x = Math.PI / 2;
+      rMesh.position.y = 12.6 + lv * 1.9;
+      rMesh.visible = (lv === 0);
+      group.add(rMesh);
+      upgradeRings.push(rMesh);
+    }
+
+    // Bright Sky Beacon so player can spot the Storage Device across 광부의 천국!
+    const beacon = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.9, 2.2, 95, 8, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0x52f2ff, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
+    );
+    beacon.position.y = 60; group.add(beacon);
+
+    scene.add(group);
+    return { group, holoCore, holoOrbit, upgradeRings, pylons, beacon };
+  }
+
   function createBiomeProps(scene) {
     const R = window.GameData.REGIONS;
     const group = new THREE.Group();
@@ -3461,6 +3628,7 @@ window.GameWorld = (function () {
     const skyIsland = createSkyIsland(scene);
     const whaleIsland = createWhaleIsland(scene);
     const towers = createAllBossTowers(scene);
+    const monsterStorage = createMonsterStorageDevice(scene);
     const props = createBiomeProps(scene);
     const ores = spawnOres(scene);
     const grass = createInstancedGrass(scene);
@@ -3468,6 +3636,7 @@ window.GameWorld = (function () {
 
     return {
       terrain, ocean, oceanMat, sky, worldTree, village, skyIsland, whaleIsland, towers, bossTower: towers[0],
+      monsterStorage,
       propsGroup: props.group,
       outdoorGrass: grass.outdoorGrass, indoorGrass: grass.indoorGrass,
       godRaysOut: godRays.outGroup, godRaysIn: godRays.inGroup,
@@ -3475,7 +3644,7 @@ window.GameWorld = (function () {
     };
   }
 
-  return { WORLD_SIZE, TREE_INTERIOR, TOWER_INTERIOR, TOWERS, getBaseTerrainHeight, getWalkableHeight, getRegionAt, build };
+  return { WORLD_SIZE, TREE_INTERIOR, TOWER_INTERIOR, TOWERS, STORAGE_POS, getBaseTerrainHeight, getWalkableHeight, getRegionAt, build };
 })();
 
 </script>
@@ -4786,6 +4955,7 @@ window.GameEngine = (function () {
     ownedGuns: { basic_gun: true, gold_rifle: false, plasma_cannon: false },
     selectedSphere: 'basic',
     upgrades: { goldTools: false, radSuit: false, skyWings: false },
+    storageLevel: 1,
     buildMode: false,
     selectedBuildId: 'cabin',
     buildRotY: 0,
@@ -4923,15 +5093,47 @@ window.GameEngine = (function () {
     }
   }
 
+  function getStorageTier(lv) {
+    const tiers = window.GameData.STORAGE_UPGRADES || [];
+    const idx = Math.max(0, Math.min(tiers.length - 1, (lv || state.storageLevel || 1) - 1));
+    return tiers[idx] || { level: 1, name: '기본 괴물 보관장치', icon: '📦', capacity: 6, yieldMult: 1.0, cost: null };
+  }
+  function getStorageCapacity() { return getStorageTier().capacity; }
+  function getStoredCount() { return state.allBuddies.filter(b => !b.inParty).length; }
+
+  function syncStorageVisuals() {
+    if (!worldObj || !worldObj.monsterStorage) return;
+    const ms = worldObj.monsterStorage;
+    const lv = state.storageLevel || 1;
+    if (ms.upgradeRings) {
+      ms.upgradeRings.forEach((ring, idx) => { ring.visible = (idx < lv); });
+    }
+    if (ms.holoCore) {
+      const sc = 1 + (lv - 1) * 0.2;
+      ms.holoCore.scale.setScalar(sc);
+    }
+  }
+
   function createBuddyRecord(speciesId, spawnAtPos = null, forceParty = null) {
     const def = window.GameData.SPECIES[speciesId];
     if (!def) return null;
     const activeCount = state.allBuddies.filter(b => b.inParty).length;
-    const inParty = forceParty !== null ? forceParty : activeCount < 4;
+    const storedCount = getStoredCount();
+    const cap = getStorageCapacity();
+    let inParty;
+    if (forceParty !== null) {
+      inParty = forceParty;
+    } else if (storedCount < cap) {
+      inParty = false; // Captured monsters stay in 광부의 천국 Monster Storage by default!
+    } else if (activeCount < 4) {
+      inParty = true;
+    } else {
+      return null;
+    }
     const rec = { uid: nextUid(), speciesId, name: def.name, hp: def.maxHp, maxHp: def.maxHp, job: def.defaultJob || 'mine', inParty, entity: null };
     state.allBuddies.push(rec);
     state.caughtSpecies[speciesId] = (state.caughtSpecies[speciesId] || 0) + 1;
-    spawnBuddyMesh(rec, spawnAtPos);
+    spawnBuddyMesh(rec, inParty ? spawnAtPos : null);
     return rec;
   }
 
@@ -4939,16 +5141,17 @@ window.GameEngine = (function () {
     if (rec.entity) return;
     const def = window.GameData.SPECIES[rec.speciesId];
     const model = window.GameCreatures.createCreatureMesh(def, true);
-    const R = window.GameData.REGIONS.village;
+    const SP = (window.GameWorld && window.GameWorld.STORAGE_POS) || window.GameData.REGIONS.miner;
     let sx, sy, sz;
-    if (pos) { sx = pos.x; sy = pos.y; sz = pos.z; }
+    if (pos && rec.inParty) { sx = pos.x; sy = pos.y; sz = pos.z; }
     else if (rec.inParty) {
       sx = state.player.x + (Math.random() - 0.5) * 6;
       sz = state.player.z + (Math.random() - 0.5) * 6;
       sy = window.GameWorld.getWalkableHeight(sx, sz, state.player.y + 2);
     } else {
       const ang = Math.random() * Math.PI * 2;
-      sx = R.cx + Math.cos(ang) * 10; sz = R.cz + Math.sin(ang) * 10;
+      const rad = 12 + Math.random() * 14;
+      sx = SP.x + Math.cos(ang) * rad; sz = SP.z + Math.sin(ang) * rad;
       sy = window.GameWorld.getBaseTerrainHeight(sx, sz);
     }
     model.group.position.set(sx, sy, sz);
@@ -5484,10 +5687,19 @@ window.GameEngine = (function () {
                 spawnBurst(mon.x, mon.y + 1.5, mon.z, 0x66ffaa, 28, 11);
                 spawnBurst(mon.x, mon.y + 2.2, mon.z, 0xffdf4d, 22, 9);
                 const newBuddy = createBuddyRecord(mon.speciesId, { x: mon.x, y: mon.y, z: mon.z });
+                if (!newBuddy) {
+                  state.spheres[p.sphereType]++;
+                  window.GameUI.toast(`⚠️ 괴물 보관장치(${getStoredCount()}/${getStorageCapacity()})와 파티(4/4)가 가득 찼어! 📦 보관장치를 업그레이드해 줘!`, 'warn');
+                  mon.capturing = false; mon.model.group.visible = true;
+                  scene.remove(p.mesh); state.projectiles.splice(i, 1);
+                  continue;
+                }
                 gainXp(mon.def.isBoss ? 150 : 45);
-                const where = newBuddy.inParty ? '파티에 합류해서 함께 일할 거야!' : '마을 일꾼으로 배치되었어!';
+                const where = newBuddy.inParty
+                  ? '보관장치가 가득 차서 파티에 합류했어! (보관장치 업그레이드 가능!)'
+                  : `광부의 천국 괴물 보관장치로 보냈어! (${getStoredCount()}/${getStorageCapacity()})`;
                 window.GameUI.toast(`🎉 ${mon.def.emoji} ${mon.def.name} 포획 성공! ${where}${mon.def.isBoss ? ' (60초 뒤 보스 재등장!)' : ''}`, 'success');
-                floatTextAt3D(mon.x, mon.y + 3.4, mon.z, `✨ 포획 성공! 친구가 되었어!`, '#7dffb3');
+                floatTextAt3D(mon.x, mon.y + 3.4, mon.z, `✨ 포획 성공! 광부의 천국으로 이동!`, '#7dffb3');
                 mon.capturing = false; mon.respawnTimer = mon.def.isBoss ? 60 : 35;
                 awardBossKey(mon, true);
                 saveGame();
@@ -5507,8 +5719,9 @@ window.GameEngine = (function () {
 
   function updateBuddies(dt) {
     const t = state.totalTime;
-    const R = window.GameData.REGIONS.village;
+    const SP = (window.GameWorld && window.GameWorld.STORAGE_POS) || { x: 12, z: -165 };
     let partyIndex = 0;
+    let storedIndex = 0;
 
     for (const rec of state.allBuddies) {
       const def = window.GameData.SPECIES[rec.speciesId];
@@ -5524,11 +5737,13 @@ window.GameEngine = (function () {
       }
 
       if (!rec.inParty) {
+        const sIdx = storedIndex++;
         ent.model.group.visible = (activeZone === 'outside');
         if (!ent.model.group.visible) continue;
-        const idx = state.allBuddies.indexOf(rec);
-        const ang = t * 0.45 + idx * 1.4;
-        moveEntityToward(ent, R.cx + Math.cos(ang) * (8 + (idx % 3) * 4), R.cz + Math.sin(ang) * (8 + (idx % 3) * 4), def.speed * 0.45, dt, false);
+        const ring = 12 + (sIdx % 4) * 4.5;
+        const ang = t * (0.28 + (sIdx % 3) * 0.08) + sIdx * 1.15;
+        moveEntityToward(ent, SP.x + Math.cos(ang) * ring, SP.z + Math.sin(ang) * ring, def.speed * 0.48, dt, false);
+        ent.model.group.position.set(ent.x, ent.y, ent.z); ent.model.group.rotation.y = ent.rotY;
         ent.model.animate(dt, t, ent.speed, true);
         continue;
       }
@@ -5595,6 +5810,7 @@ window.GameEngine = (function () {
       state.baseWorkTimer += dt;
       if (state.baseWorkTimer >= 8.0) {
         state.baseWorkTimer = 0;
+        const mult = getStorageTier().yieldMult || 1.0;
         let goldGain = 0, oreGain = 0;
         baseWorkers.forEach(w => {
           const sp = window.GameData.SPECIES[w.speciesId];
@@ -5602,8 +5818,10 @@ window.GameEngine = (function () {
           goldGain += sp.isBoss ? 2 : 1;
           oreGain += 1;
         });
+        goldGain = Math.max(1, Math.round(goldGain * mult));
+        oreGain = Math.max(1, Math.round(oreGain * mult));
         state.resources.gold += goldGain; state.resources.iron += oreGain;
-        window.GameUI.toast(`🏠 마을 일꾼 ${baseWorkers.length}마리가 🪙금 +${goldGain}, ⚙️철 +${oreGain} 생산!`, 'gold');
+        window.GameUI.toast(`⛏️ 광부의 천국 보관 괴물 ${baseWorkers.length}마리가 🪙금 +${goldGain}, ⚙️철 +${oreGain} 채굴!`, 'gold');
       }
     }
   }
@@ -6007,6 +6225,7 @@ window.GameEngine = (function () {
     if (worldObj.ocean) worldObj.ocean.visible = isOut;
     if (worldObj.sky && worldObj.sky.skyGroup) worldObj.sky.skyGroup.visible = isOut;
     if (worldObj.village && worldObj.village.group) worldObj.village.group.visible = isOut;
+    if (worldObj.monsterStorage && worldObj.monsterStorage.group) worldObj.monsterStorage.group.visible = isOut;
     if (worldObj.skyIsland) worldObj.skyIsland.visible = isOut;
     if (worldObj.whaleIsland && worldObj.whaleIsland.group) worldObj.whaleIsland.group.visible = isOut;
     if (worldObj.propsGroup) worldObj.propsGroup.visible = isOut;
@@ -6090,6 +6309,22 @@ window.GameEngine = (function () {
       if (worldObj.village && worldObj.village.palboxHolo) {
         worldObj.village.palboxHolo.rotation.y = t * 1.6;
         worldObj.village.palboxHolo.position.y = 4.9 + Math.sin(t * 3.0) * 0.35;
+      }
+      if (worldObj.monsterStorage) {
+        const ms = worldObj.monsterStorage;
+        if (ms.holoCore) {
+          ms.holoCore.rotation.y = t * 1.8;
+          ms.holoCore.position.y = 6.9 + Math.sin(t * 2.8) * 0.45;
+        }
+        if (ms.holoOrbit) {
+          ms.holoOrbit.rotation.x = t * 1.1;
+          ms.holoOrbit.rotation.y = -t * 1.5;
+        }
+        if (ms.upgradeRings) {
+          ms.upgradeRings.forEach((r, idx) => {
+            if (r.visible) r.rotation.z = t * (0.9 + idx * 0.35) * (idx % 2 === 0 ? 1 : -1);
+          });
+        }
       }
       if (worldObj.worldTree && worldObj.worldTree.outerPortal) {
         const op = worldObj.worldTree.outerPortal;
@@ -6218,6 +6453,17 @@ window.GameEngine = (function () {
       window.GameUI.toast('🌀 세계수 내부 비밀 성소로 이동! 정면에 최종보스 [그렌웰 조련사]가 있어!', 'gold');
       return;
     }
+    if (regionId === 'storage' && window.GameWorld.STORAGE_POS) {
+      const SP = window.GameWorld.STORAGE_POS;
+      const tx = SP.x, tz = SP.z - 19;
+      const ty = window.GameWorld.getBaseTerrainHeight(tx, tz) + 1.5;
+      state.player.x = tx; state.player.y = ty; state.player.z = tz; state.player.vy = 0;
+      cam.yaw = Math.PI;
+      activeZone = 'outside'; syncInteriorVisibility();
+      spawnBurst(tx, ty + 1.5, tz, 0x52f2ff, 20, 8);
+      window.GameUI.toast('📦 광부의 천국 [괴물 보관장치] 앞으로 이동했어요!', 'gold');
+      return;
+    }
     const R = window.GameData.REGIONS[regionId];
     if (!R) return;
     const tx = R.cx, tz = R.id === 'worldtree' ? R.cz - 46 : (R.id === 'whale' ? R.cz - 34 : R.cz + 10);
@@ -6261,20 +6507,95 @@ window.GameEngine = (function () {
 
   function toggleBuddyInParty(uid) {
     const rec = state.allBuddies.find(b => b.uid === uid);
-    if (!rec) return;
+    if (!rec) return false;
     if (rec.inParty) {
+      const cap = getStorageCapacity();
+      if (getStoredCount() >= cap) {
+        window.GameUI.toast(`📦 괴물 보관장치가 가득 찼어! (${getStoredCount()}/${cap}) 보관장치를 업그레이드해 줘!`, 'warn');
+        return false;
+      }
       if (state.ridingBuddyUid === rec.uid) state.ridingBuddyUid = null;
       rec.inParty = false;
-      const R = window.GameData.REGIONS.village;
-      if (rec.entity) { rec.entity.x = R.cx + (Math.random() - 0.5) * 12; rec.entity.z = R.cz + (Math.random() - 0.5) * 12; rec.entity.y = window.GameWorld.getBaseTerrainHeight(rec.entity.x, rec.entity.z); }
-      window.GameUI.toast(`🏠 ${rec.name}이(가) 마을 일꾼으로 자동 생산을 시작했어요!`, 'gold');
+      const SP = (window.GameWorld && window.GameWorld.STORAGE_POS) || { x: 12, z: -165 };
+      if (rec.entity) {
+        const ang = Math.random() * Math.PI * 2;
+        const rad = 12 + Math.random() * 12;
+        rec.entity.x = SP.x + Math.cos(ang) * rad;
+        rec.entity.z = SP.z + Math.sin(ang) * rad;
+        rec.entity.y = window.GameWorld.getBaseTerrainHeight(rec.entity.x, rec.entity.z);
+        rec.entity.model.group.position.set(rec.entity.x, rec.entity.y, rec.entity.z);
+      }
+      window.GameUI.toast(`📦 ${rec.name}을(를) 광부의 천국 보관장치에 넣었어! (${getStoredCount()}/${cap})`, 'gold');
     } else {
-      if (state.allBuddies.filter(b => b.inParty).length >= 4) { window.GameUI.toast('파티는 최대 4마리까지야! 다른 동료를 마을 일꾼으로 보내고 넣어줘.', 'warn'); return; }
+      if (state.allBuddies.filter(b => b.inParty).length >= 4) { window.GameUI.toast('따라다니는 동료는 최대 4마리까지야! 다른 동료를 보관장치에 넣고 꺼내 줘.', 'warn'); return false; }
       rec.inParty = true;
-      if (rec.entity) { rec.entity.x = state.player.x + 3; rec.entity.z = state.player.z + 3; rec.entity.y = state.player.y; }
-      window.GameUI.toast(`🐾 ${rec.name}이(가) 모험 파티에 합류했어요!`, 'success');
+      if (rec.entity) {
+        rec.entity.x = state.player.x + 3; rec.entity.z = state.player.z + 3; rec.entity.y = state.player.y;
+        rec.entity.model.group.position.set(rec.entity.x, rec.entity.y, rec.entity.z);
+      }
+      window.GameUI.toast(`🐾 ${rec.name}을(를) 보관장치에서 꺼내 함께 데리고 다녀요!`, 'success');
     }
     saveGame();
+    return true;
+  }
+
+  function storeAllPartyBuddies() {
+    const party = state.allBuddies.filter(b => b.inParty);
+    if (party.length === 0) { window.GameUI.toast('지금 따라다니는 괴물이 없어요!', 'warn'); return 0; }
+    let moved = 0;
+    const cap = getStorageCapacity();
+    const SP = (window.GameWorld && window.GameWorld.STORAGE_POS) || { x: 12, z: -165 };
+    for (const rec of party) {
+      if (getStoredCount() >= cap) break;
+      if (state.ridingBuddyUid === rec.uid) state.ridingBuddyUid = null;
+      rec.inParty = false;
+      if (rec.entity) {
+        const ang = Math.random() * Math.PI * 2;
+        const rad = 12 + Math.random() * 12;
+        rec.entity.x = SP.x + Math.cos(ang) * rad;
+        rec.entity.z = SP.z + Math.sin(ang) * rad;
+        rec.entity.y = window.GameWorld.getBaseTerrainHeight(rec.entity.x, rec.entity.z);
+        rec.entity.model.group.position.set(rec.entity.x, rec.entity.y, rec.entity.z);
+      }
+      moved++;
+    }
+    if (moved > 0) {
+      saveGame();
+      window.GameUI.toast(`📦 따라다니던 괴물 ${moved}마리를 광부의 천국 보관장치에 넣었어! (${getStoredCount()}/${cap})`, 'gold');
+    } else {
+      window.GameUI.toast(`📦 보관장치가 가득 찼어! (${getStoredCount()}/${cap}) 업그레이드해 줘!`, 'warn');
+    }
+    return moved;
+  }
+
+  function upgradeStorage() {
+    const tiers = window.GameData.STORAGE_UPGRADES || [];
+    const curLv = state.storageLevel || 1;
+    if (curLv >= tiers.length) {
+      window.GameUI.toast('👑 괴물 보관장치가 이미 최고 레벨(Lv.5 · 50마리)이에요!', 'gold');
+      return false;
+    }
+    const nextTier = tiers[curLv];
+    if (nextTier.cost) {
+      for (const [k, need] of Object.entries(nextTier.cost)) {
+        if ((state.resources[k] || 0) < need) {
+          const ore = window.GameData.ORES[k];
+          window.GameUI.toast(`재료가 부족해! (${ore ? ore.icon + ore.name : k} ${need}개 필요)`, 'warn');
+          return false;
+        }
+      }
+      for (const [k, need] of Object.entries(nextTier.cost)) state.resources[k] -= need;
+    }
+    state.storageLevel = nextTier.level;
+    syncStorageVisuals();
+    window.GameAudio.levelUp();
+    const SP = (window.GameWorld && window.GameWorld.STORAGE_POS) || { x: 12, z: -165 };
+    const sy = window.GameWorld.getBaseTerrainHeight(SP.x, SP.z);
+    spawnBurst(SP.x, sy + 8, SP.z, 0x52f2ff, 34, 12);
+    spawnBurst(state.player.x, state.player.y + 2.5, state.player.z, 0xffdf4d, 24, 10);
+    window.GameUI.toast(`📦✨ [${nextTier.icon} ${nextTier.name}] Lv.${nextTier.level} 업그레이드 완료! 최대 ${nextTier.capacity}마리 보관 가능!`, 'gold');
+    saveGame();
+    return true;
   }
 
   function craftRecipe(recipeId) {
@@ -6440,7 +6761,7 @@ window.GameEngine = (function () {
         player: { x: state.player.x, y: state.player.y, z: state.player.z, hp: state.player.hp, maxHp: state.player.maxHp, level: state.player.level, xp: state.player.xp, nextXp: state.player.nextXp },
         resources: state.resources, spheres: state.spheres, potions: state.potions, berries: state.berries,
         activeTool: state.activeTool, equippedGun: state.equippedGun, ownedGuns: state.ownedGuns,
-        upgrades: state.upgrades, caughtSpecies: state.caughtSpecies,
+        upgrades: state.upgrades, storageLevel: state.storageLevel || 1, caughtSpecies: state.caughtSpecies,
         bossKeys: state.bossKeys, insertedKeys: state.insertedKeys,
         portalUnlocked: state.portalUnlocked, finalBossCleared: state.finalBossCleared,
         placedBuildings: state.placedBuildings.map(b => ({ type: b.type, x: b.x, y: b.y, z: b.z, rotY: b.rotY })),
@@ -6463,6 +6784,7 @@ window.GameEngine = (function () {
       state.equippedGun = data.equippedGun || 'basic_gun';
       state.ownedGuns = Object.assign({ basic_gun: true, gold_rifle: false, plasma_cannon: false }, data.ownedGuns || {});
       Object.assign(state.upgrades, data.upgrades || {});
+      state.storageLevel = Math.max(1, Math.min(5, data.storageLevel || 1));
       state.caughtSpecies = data.caughtSpecies || {};
       state.bossKeys = data.bossKeys || {};
       state.insertedKeys = data.insertedKeys || {};
@@ -6550,6 +6872,7 @@ window.GameEngine = (function () {
     spawnInitialWildlife();
     syncInteriorVisibility();
     syncPortalVisuals();
+    syncStorageVisuals();
     if (window.GameMultiplayer) {
       window.GameMultiplayer.init(scene, st => {
         if (window.GameUI && window.GameUI.updateMultiplayerUI) window.GameUI.updateMultiplayerUI(st);
@@ -6623,6 +6946,7 @@ window.GameEngine = (function () {
       if ((e.code === 'KeyX' || e.code === 'AltLeft') && !state.buildMode && !e.repeat) doDodgeRoll();
       if (e.code === 'KeyC') toggleBuildMode();
       if (e.code === 'KeyI') window.GameUI.toggleModal('modal-inventory');
+      if (e.code === 'KeyK') window.GameUI.toggleModal('modal-storage');
       if (e.code === 'KeyU') window.GameUI.toggleModal('modal-mp');
       if (e.code === 'KeyF') doPrimaryAction();
       if (e.code === 'KeyE' && !e.repeat) throwCaptureSphere();
@@ -6919,6 +7243,7 @@ window.GameEngine = (function () {
     state.potions = 2; state.berries = 8; state.activeTool = 'pickaxe'; state.equippedGun = 'basic_gun';
     state.ownedGuns = { basic_gun: true, gold_rifle: false, plasma_cannon: false };
     state.upgrades = { goldTools: false, radSuit: false, skyWings: false };
+    state.storageLevel = 1;
     state.buildMode = false; clearAllBuildings();
     state.caughtSpecies = {};
     state.bossKeys = {}; state.insertedKeys = {}; state.portalUnlocked = false; state.finalBossCleared = false;
@@ -6927,7 +7252,7 @@ window.GameEngine = (function () {
     state.player.x = 0; state.player.z = -278; state.player.y = window.GameWorld.getBaseTerrainHeight(0, -278) + 1;
     clearAllBuddies();
     createBuddyRecord('crystal_crab', { x: 6, y: state.player.y, z: -274 }, true);
-    activeZone = 'outside'; syncInteriorVisibility(); syncPortalVisuals();
+    activeZone = 'outside'; syncInteriorVisibility(); syncPortalVisuals(); syncStorageVisuals();
     running = true;
     saveGame();
     window.GameUI.toast('🦀 모험 시작! 고대의 탑 포털로 들어가 중간보스를 잡고, 보스 열쇠 5개로 세계수 포털을 열어 보자!', 'gold');
@@ -6935,7 +7260,7 @@ window.GameEngine = (function () {
 
   function continueGame() {
     if (!loadGame()) { startNewGame(); return; }
-    activeZone = getZoneForY(state.player.y); syncInteriorVisibility(); syncPortalVisuals();
+    activeZone = getZoneForY(state.player.y); syncInteriorVisibility(); syncPortalVisuals(); syncStorageVisuals();
     running = true;
     window.GameUI.toast('💾 저장된 모험을 이어서 시작해요!', 'success');
   }
@@ -6992,7 +7317,7 @@ window.GameEngine = (function () {
     },
     toggleFirstPerson, togglePhotoreal, toggleBuildMode, selectBuildType, rotateBuilding, removeNearestBuilding,
     selectTool, equipGun, usePotion, eatBerry, usePartnerSkill, doDodgeRoll, selectSphere, doPrimaryAction, throwCaptureSphere,
-    cycleAllBuddyJobs, cycleSingleBuddyJob, toggleRide, toggleBuddyInParty, teleportToRegion, craftRecipe, respawnAllBossesNow,
+    cycleAllBuddyJobs, cycleSingleBuddyJob, toggleRide, toggleBuddyInParty, storeAllPartyBuddies, upgradeStorage, getStorageTier, getStorageCapacity, getStoredCount, teleportToRegion, craftRecipe, respawnAllBossesNow,
     applyRemoteDamage, applyRemoteBuild, teleportToFriend
   };
 })();
@@ -7118,6 +7443,19 @@ window.GameUI = (function () {
       if (isFull) { ctx.fillStyle = '#fff5b8'; ctx.font = 'bold 11px "Malgun Gothic", sans-serif'; ctx.fillText(`👑${m.def.name}`, bx, by - 13); }
     });
 
+    // Draw Monster Storage Device Hub in 광부의 천국!
+    if (window.GameWorld && window.GameWorld.STORAGE_POS) {
+      const sp = window.GameWorld.STORAGE_POS;
+      const sx = toX(sp.x), sy = toY(sp.z);
+      ctx.beginPath(); ctx.arc(sx, sy, isFull ? 8.5 : 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#38e8ff'; ctx.fill();
+      ctx.strokeStyle = '#fff5b8'; ctx.lineWidth = isFull ? 2 : 1.3; ctx.stroke();
+      if (isFull) {
+        ctx.fillStyle = '#c8faff'; ctx.font = 'bold 11px "Malgun Gothic", sans-serif';
+        ctx.fillText('📦보관장치', sx, sy - 13);
+      }
+    }
+
     st.allBuddies.forEach(b => {
       if (!b.inParty || !b.entity) return;
       ctx.beginPath(); ctx.arc(toX(b.entity.x), toY(b.entity.z), isFull ? 4.5 : 2.8, 0, Math.PI * 2);
@@ -7199,8 +7537,12 @@ window.GameUI = (function () {
   function updatePartyUI() {
     const st = window.GameEngine.getState();
     const party = st.allBuddies.filter(b => b.inParty);
+    const stored = st.allBuddies.filter(b => !b.inParty);
     el('party-count').textContent = party.length;
-    el('base-worker-count').textContent = st.allBuddies.filter(b => !b.inParty).length;
+    el('base-worker-count').textContent = stored.length;
+    if (el('storage-cap-hud') && window.GameEngine.getStorageCapacity) {
+      el('storage-cap-hud').textContent = window.GameEngine.getStorageCapacity();
+    }
 
     const sig = party.map(b => `${b.uid}:${b.job}:${Math.round(b.hp)}:${st.ridingBuddyUid === b.uid}`).join('|');
     if (sig === lastPartySig) return;
@@ -7361,16 +7703,29 @@ window.GameUI = (function () {
     if (st.allBuddies.length === 0) {
       bList.innerHTML = '<p style="color:#aac6e6">아직 잡은 동료가 없어요! 우클릭 또는 E키로 괴물을 포획해 보세요.</p>';
     } else {
-      st.allBuddies.forEach(b => {
+      // Draw Monster Storage Device Hub in 광부의 천국!
+    if (window.GameWorld && window.GameWorld.STORAGE_POS) {
+      const sp = window.GameWorld.STORAGE_POS;
+      const sx = toX(sp.x), sy = toY(sp.z);
+      ctx.beginPath(); ctx.arc(sx, sy, isFull ? 8.5 : 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#38e8ff'; ctx.fill();
+      ctx.strokeStyle = '#fff5b8'; ctx.lineWidth = isFull ? 2 : 1.3; ctx.stroke();
+      if (isFull) {
+        ctx.fillStyle = '#c8faff'; ctx.font = 'bold 11px "Malgun Gothic", sans-serif';
+        ctx.fillText('📦보관장치', sx, sy - 13);
+      }
+    }
+
+    st.allBuddies.forEach(b => {
         const def = window.GameData.SPECIES[b.speciesId];
         if (!def) return;
         const card = document.createElement('div');
         card.className = 'buddy-manage-card ' + (b.inParty ? 'in-party' : 'in-base');
-        card.innerHTML = `<div style="display:flex;justify-content:space-between;font-weight:900;font-size:14.5px"><span>${def.emoji} ${b.name} ${def.isBoss ? '👑' : ''}</span><span style="font-size:11.5px;color:${b.inParty ? '#7effbe' : '#ffe27a'}">${b.inParty ? '🐾 모험 파티' : '🏠 마을 일꾼'}</span></div><div style="font-size:11.5px;color:#c7def5">⛏️ 채굴력 ${def.minePower} · ⚔️ 공격력 ${def.atk} · 💨 속도 ${def.speed}</div><div style="font-size:11px;color:#9eb9d6">${def.rideable ? '🏇 탑승 가능' : ''}${def.flyer ? ' · 🪽 비행' : ''}${def.swimmer ? ' · 🌊 수영' : ''}</div>`;
+        card.innerHTML = `<div style="display:flex;justify-content:space-between;font-weight:900;font-size:14.5px"><span>${def.emoji} ${b.name} ${def.isBoss ? '👑' : ''}</span><span style="font-size:11.5px;color:${b.inParty ? '#7effbe' : '#7eeeff'}">${b.inParty ? '🐾 따라다니는 중' : '📦 광부의 천국 보관'}</span></div><div style="font-size:11.5px;color:#c7def5">⛏️ 채굴력 ${def.minePower} · ⚔️ 공격력 ${def.atk} · 💨 속도 ${def.speed}</div><div style="font-size:11px;color:#9eb9d6">${def.rideable ? '🏇 탑승 가능' : ''}${def.flyer ? ' · 🪽 비행' : ''}${def.swimmer ? ' · 🌊 수영' : ''}</div>`;
         const row = document.createElement('div'); row.className = 'card-actions';
         const toggleBtn = document.createElement('button');
         toggleBtn.className = 'sm-btn ' + (b.inParty ? '' : 'active-btn');
-        toggleBtn.textContent = b.inParty ? '🏠 마을 일꾼으로' : '🐾 파티에 넣기';
+        toggleBtn.textContent = b.inParty ? '📦 보관장치에 넣기' : '🐾 데리고 다니기';
         toggleBtn.addEventListener('click', () => { window.GameEngine.toggleBuddyInParty(b.uid); lastPartySig = ''; renderDexModal(); });
         row.appendChild(toggleBtn);
         if (b.inParty) {
@@ -7409,6 +7764,13 @@ window.GameUI = (function () {
       btn.addEventListener('click', () => { window.GameEngine.teleportToRegion(reg.id); closeAllModals(); });
       row.appendChild(btn);
     });
+
+    // Storage Device teleport button in Map modal!
+    const storageBtn = document.createElement('button');
+    storageBtn.className = 'sm-btn active-btn'; storageBtn.style.flex = '0 1 auto';
+    storageBtn.textContent = '📦 괴물 보관장치 (광부의 천국)';
+    storageBtn.addEventListener('click', () => { window.GameEngine.teleportToRegion('storage'); closeAllModals(); });
+    row.appendChild(storageBtn);
 
     // All 5 Elemental Boss Tower Quick-Teleport Buttons!
     ((window.GameWorld && window.GameWorld.TOWERS) || []).forEach(tw => {
@@ -7546,7 +7908,96 @@ window.GameUI = (function () {
       if (modalId === 'modal-craft') renderCraftModal();
       if (modalId === 'modal-dex') renderDexModal();
       if (modalId === 'modal-map') renderMapModal();
+      if (modalId === 'modal-storage') renderStorageModal();
       if (modalId === 'modal-mp' && window.GameMultiplayer) updateMultiplayerUI(window.GameMultiplayer.getStatus());
+    }
+  }
+
+  function renderStorageModal() {
+    const st = window.GameEngine.getState();
+    const tiers = window.GameData.STORAGE_UPGRADES || [];
+    const lv = st.storageLevel || 1;
+    const curTier = tiers[lv - 1] || { level: 1, name: '기본 괴물 보관장치', icon: '📦', capacity: 6, yieldMult: 1.0, desc: '' };
+    const nextTier = tiers[lv] || null;
+    const party = st.allBuddies.filter(b => b.inParty);
+    const stored = st.allBuddies.filter(b => !b.inParty);
+    const cap = curTier.capacity;
+
+    if (el('storage-tier-icon')) el('storage-tier-icon').textContent = curTier.icon;
+    if (el('storage-tier-name')) el('storage-tier-name').textContent = curTier.name;
+    if (el('storage-lv-badge')) el('storage-lv-badge').textContent = `Lv.${lv} / ${tiers.length}`;
+    if (el('storage-tier-desc')) el('storage-tier-desc').textContent = curTier.desc;
+    if (el('storage-cap-bar')) el('storage-cap-bar').style.width = `${Math.min(100, Math.round((stored.length / cap) * 100))}%`;
+    if (el('storage-cap-label')) el('storage-cap-label').textContent = `광부의 천국 보관 중: ${stored.length} / ${cap}마리`;
+    if (el('storage-party-cnt')) el('storage-party-cnt').textContent = party.length;
+    if (el('storage-box-cnt')) el('storage-box-cnt').textContent = stored.length;
+    if (el('storage-box-cap')) el('storage-box-cap').textContent = cap;
+
+    const nextInfo = el('storage-next-info');
+    const upgBtn = el('btn-upgrade-storage');
+    if (nextInfo && upgBtn) {
+      if (!nextTier) {
+        nextInfo.innerHTML = '👑 <b>최고 레벨 달성!</b> 광부의 천국에 최대 50마리까지 보관 & 자동 채굴 3배!';
+        upgBtn.disabled = true;
+        upgBtn.textContent = '👑 MAX 레벨';
+      } else {
+        let canAfford = true;
+        const costParts = [];
+        for (const [k, need] of Object.entries(nextTier.cost || {})) {
+          const ore = window.GameData.ORES[k];
+          const have = st.resources[k] || 0;
+          if (have < need) canAfford = false;
+          costParts.push(`${ore ? ore.icon + ore.name : k} ${have}/${need}`);
+        }
+        nextInfo.innerHTML = `<b>다음 단계 (Lv.${nextTier.level} · ${nextTier.icon} ${nextTier.name})</b>: 최대 <b style="color:#7effbe">${nextTier.capacity}마리</b> (채굴 ×${nextTier.yieldMult})<br><span style="color:#ffe27a">필요 재료: ${costParts.join(' · ')}</span>`;
+        upgBtn.disabled = !canAfford;
+        upgBtn.textContent = canAfford ? `⬆️ Lv.${nextTier.level} 업그레이드 (+${nextTier.capacity - cap}칸)` : '재료 부족';
+      }
+    }
+
+    const pList = el('storage-party-list');
+    if (pList) {
+      pList.innerHTML = '';
+      if (party.length === 0) {
+        pList.innerHTML = '<p style="color:#9eb9d6;font-size:12px">지금 따라다니는 괴물이 없어요. 아래 보관장치에서 데리고 나와 보세요!</p>';
+      } else {
+        party.forEach(b => {
+          const def = window.GameData.SPECIES[b.speciesId];
+          if (!def) return;
+          const card = document.createElement('div');
+          card.className = 'buddy-manage-card in-party';
+          card.innerHTML = `<div style="display:flex;justify-content:space-between;font-weight:900;font-size:13.5px"><span>${def.emoji} ${b.name} ${def.isBoss ? '👑' : ''}</span><span style="font-size:11px;color:#7effbe">🐾 따라다니는 중</span></div><div style="font-size:11px;color:#c7def5">⛏️ 채굴 ${def.minePower} · ⚔️ 공격 ${def.atk}</div>`;
+          const btn = document.createElement('button');
+          btn.className = 'sm-btn';
+          btn.textContent = stored.length >= cap ? '📦 보관함 가득 참 (업그레이드!)' : '📦 보관장치에 넣기';
+          btn.disabled = stored.length >= cap;
+          btn.addEventListener('click', () => { window.GameEngine.toggleBuddyInParty(b.uid); lastPartySig = ''; renderStorageModal(); });
+          card.appendChild(btn);
+          pList.appendChild(card);
+        });
+      }
+    }
+
+    const bList = el('storage-box-list');
+    if (bList) {
+      bList.innerHTML = '';
+      if (stored.length === 0) {
+        bList.innerHTML = '<p style="color:#9eb9d6;font-size:12px">아직 보관 중인 괴물이 없어요! 괴물을 포획하거나 따라다니는 괴물을 보관장치에 넣어 보세요.</p>';
+      } else {
+        stored.forEach(b => {
+          const def = window.GameData.SPECIES[b.speciesId];
+          if (!def) return;
+          const card = document.createElement('div');
+          card.className = 'buddy-manage-card in-base';
+          card.innerHTML = `<div style="display:flex;justify-content:space-between;font-weight:900;font-size:13.5px"><span>${def.emoji} ${b.name} ${def.isBoss ? '👑' : ''}</span><span style="font-size:11px;color:#7eeeff">⛏️ 광부의 천국</span></div><div style="font-size:11px;color:#c7def5">⛏️ 채굴 ${def.minePower} · ⚔️ 공격 ${def.atk}${def.rideable ? ' · 🏇탑승' : ''}</div>`;
+          const btn = document.createElement('button');
+          btn.className = 'sm-btn active-btn';
+          btn.textContent = '🐾 데리고 다니기';
+          btn.addEventListener('click', () => { window.GameEngine.toggleBuddyInParty(b.uid); lastPartySig = ''; renderStorageModal(); });
+          card.appendChild(btn);
+          bList.appendChild(card);
+        });
+      }
     }
   }
 
@@ -7701,6 +8152,11 @@ window.GameUI = (function () {
     document.querySelectorAll('.sphere-slot').forEach(btn => btn.addEventListener('click', () => window.GameEngine.selectSphere(btn.dataset.sphere)));
 
     el('btn-open-build').addEventListener('click', () => window.GameEngine.toggleBuildMode());
+    if (el('btn-open-storage')) el('btn-open-storage').addEventListener('click', () => toggleModal('modal-storage'));
+    if (el('base-worker-pill')) el('base-worker-pill').addEventListener('click', () => toggleModal('modal-storage'));
+    if (el('btn-upgrade-storage')) el('btn-upgrade-storage').addEventListener('click', () => { if (window.GameEngine.upgradeStorage()) renderStorageModal(); });
+    if (el('btn-store-all-party')) el('btn-store-all-party').addEventListener('click', () => { window.GameEngine.storeAllPartyBuddies(); lastPartySig = ''; renderStorageModal(); });
+    if (el('btn-go-storage')) el('btn-go-storage').addEventListener('click', () => { window.GameEngine.teleportToRegion('storage'); closeAllModals(); });
     el('btn-build-rotate').addEventListener('click', () => window.GameEngine.rotateBuilding());
     el('btn-build-remove').addEventListener('click', () => window.GameEngine.removeNearestBuilding());
     el('btn-build-close').addEventListener('click', () => window.GameEngine.toggleBuildMode(false));
