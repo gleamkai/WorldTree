@@ -331,6 +331,30 @@ body.photoreal-on #cinema-vignette {
 }
 .pointer-hint b { color: #ffe27a; }
 
+.fishing-banner {
+  position: fixed;
+  top: calc(50% - 58px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 7px 16px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 900;
+  color: #b8f5ff;
+  border: 1.5px solid rgba(100, 225, 255, 0.55);
+  pointer-events: none !important;
+  white-space: nowrap;
+  z-index: 35;
+}
+.fishing-banner.bite-now {
+  background: linear-gradient(135deg, rgba(255, 160, 20, 0.94), rgba(255, 62, 92, 0.94));
+  border-color: #fff28a;
+  color: #fff;
+  font-size: 15px;
+  box-shadow: 0 0 26px rgba(255, 195, 45, 0.85);
+  animation: pulseWarn 0.25s infinite alternate;
+}
+
 .target-tooltip {
   position: fixed;
   top: calc(50% + 22px);
@@ -1095,6 +1119,8 @@ body.mobile-ui .build-slot { flex: 0 0 auto; min-width: 66px; padding: 4px 6px; 
   .region-banner { top: 76px; font-size: 16px; padding: 8px 18px; }
   .toast-container { top: 112px; max-width: 90vw; }
   .toast-msg { font-size: 11.5px; padding: 6px 12px; text-align: center; }
+  .fishing-banner { font-size: 11px; padding: 5px 11px; max-width: 90vw; white-space: normal; text-align: center; }
+  .fishing-banner.bite-now { font-size: 12.5px; }
   .target-tooltip { font-size: 11px; padding: 4px 10px; max-width: 88vw; white-space: normal; text-align: center; }
 
   .modal { padding: 10px; }
@@ -1398,6 +1424,7 @@ body.mobile-ui .build-slot { flex: 0 0 auto; min-width: 66px; padding: 4px 6px; 
     </div>
 
     <div id="crosshair"></div>
+    <div id="fishing-banner" class="fishing-banner glass hidden">🎣 입질이다! 클릭/터치해서 당겨!</div>
     <div id="pointer-hint" class="pointer-hint glass">🖱️ 화면 클릭: 자유 시점 시작 · <b>V</b> 1인칭/3인칭 · <b>ESC</b> 마우스 풀기</div>
     <div id="target-tooltip" class="target-tooltip glass hidden"></div>
     <div id="region-banner" class="region-banner hidden"></div>
@@ -1438,6 +1465,11 @@ body.mobile-ui .build-slot { flex: 0 0 auto; min-width: 66px; padding: 4px 6px; 
           <span class="slot-key">2</span>
           <span id="hotbar-gun-icon" class="slot-icon">🔫</span>
           <span id="hotbar-gun-name" class="slot-name">레이저총</span>
+        </button>
+        <button class="slot-btn tool-slot" data-tool="rod" title="L키: 바다 낚시대 (바다 전용 희귀 괴물 낚시!)">
+          <span class="slot-key">L</span>
+          <span class="slot-icon">🎣</span>
+          <span class="slot-name">낚시대</span>
         </button>
         <div class="hotbar-divider"></div>
         <button class="slot-btn sphere-slot active" data-sphere="basic" title="3번: 일반 포획구 (우클릭/E로 1발씩 던지기)">
@@ -1801,6 +1833,18 @@ window.GameAudio = (function () {
     hurt() { tone(180, 0.16, 'sawtooth', 0.12, 85); },
     levelUp() {
       [523, 659, 784, 988, 1046].forEach((n, i) => tone(n, 0.2, 'sine', 0.14, n, i * 0.075));
+    },
+    fishCast() {
+      tone(520, 0.14, 'sine', 0.1, 240);
+      tone(220, 0.18, 'triangle', 0.11, 140, 0.12);
+    },
+    fishBite() {
+      tone(880, 0.1, 'triangle', 0.16, 1180);
+      tone(1180, 0.12, 'sine', 0.16, 1480, 0.11);
+      tone(880, 0.12, 'triangle', 0.15, 1320, 0.24);
+    },
+    fishCatch() {
+      [523, 659, 784, 1046, 1318].forEach((n, i) => tone(n, 0.22, 'triangle', 0.15, n * 1.03, i * 0.07));
     }
   };
 })();
@@ -2325,8 +2369,43 @@ window.GameData = {
       maxHp: 3800, atk: 95, minePower: 60, speed: 17.2, catchRate: 0.18, rideable: true, flyer: true, swimmer: true,
       defaultJob: 'fight', baseDrop: { gold: 25, diamond: 12 },
       desc: '5개의 보스 열쇠를 모두 세계수 포털에 끼워야 만날 수 있는 최강의 최종보스! 황금 삼지창 연사 탄막과 거대 충격파를 구사해요!'
+    },
+    coral_octo: {
+      id: 'coral_octo', name: '산호 문어', emoji: '🐙', region: 'whale', isBoss: false, fishingOnly: true, rarity: '일반',
+      model: 'octopus', color: 0xff5c8a, accent: 0x52f2ff, scale: 1.15,
+      maxHp: 145, atk: 26, minePower: 30, speed: 10.2, catchRate: 1.0, rideable: false, flyer: false, swimmer: true,
+      defaultJob: 'mine', baseDrop: { gold: 2, copper: 2 },
+      desc: '🎣 바다 낚시로만 만날 수 있는 반짝이는 산호 문어! 8개의 촉수로 금과 광석을 아주 빠르게 캐줘요.'
+    },
+    abyss_angler: {
+      id: 'abyss_angler', name: '심해 초롱아귀', emoji: '🐡', region: 'whale', isBoss: false, fishingOnly: true, rarity: '희귀',
+      model: 'angler', color: 0x2a3b8f, accent: 0xffe44d, scale: 1.25,
+      maxHp: 210, atk: 38, minePower: 32, speed: 11.8, catchRate: 1.0, rideable: true, flyer: false, swimmer: true,
+      defaultJob: 'fight', baseDrop: { gold: 3, diamond: 1 },
+      desc: '🎣 바다 낚시 전용 희귀 괴물! 이마의 황금 초롱불로 깊은 바다를 밝히며 날카로운 이빨로 싸워요.'
+    },
+    pearl_turtle: {
+      id: 'pearl_turtle', name: '진주 거북왕', emoji: '🐢', region: 'whale', isBoss: false, fishingOnly: true, rarity: '영웅',
+      model: 'turtle', color: 0x24a87e, accent: 0xffe680, scale: 1.4,
+      maxHp: 320, atk: 40, minePower: 44, speed: 13.0, catchRate: 1.0, rideable: true, flyer: false, swimmer: true,
+      defaultJob: 'mine', baseDrop: { gold: 4, diamond: 2 },
+      desc: '🎣 바다 낚시 전용 영웅 괴물! 황금 진주가 박힌 단단한 등껍질을 타고 바다를 쾌속 질주할 수 있어요!'
+    },
+    star_kraken: {
+      id: 'star_kraken', name: '심해 성운 크라켄', emoji: '🦑', region: 'whale', isBoss: false, fishingOnly: true, rarity: '전설',
+      model: 'kraken', color: 0x5c24a8, accent: 0x5effe8, scale: 1.65,
+      maxHp: 540, atk: 68, minePower: 54, speed: 15.2, catchRate: 1.0, rideable: true, flyer: true, swimmer: true,
+      defaultJob: 'fight', baseDrop: { gold: 8, diamond: 4 },
+      desc: '🎣 바다 낚시로만 낚을 수 있는 초희귀 전설 괴물!! 별빛 촉수를 휘두르며 바다와 하늘을 모두 지배해요!'
     }
   },
+
+  FISHING_POOL: [
+    { speciesId: 'coral_octo', weight: 42, bonusGold: 1, bonusDiamond: 0 },
+    { speciesId: 'abyss_angler', weight: 30, bonusGold: 2, bonusDiamond: 0 },
+    { speciesId: 'pearl_turtle', weight: 20, bonusGold: 3, bonusDiamond: 1 },
+    { speciesId: 'star_kraken', weight: 8, bonusGold: 6, bonusDiamond: 3 }
+  ],
 
   BUILDINGS: [
     { id: 'cabin', name: '아늑한 집', icon: '🏠', size: [7, 6.5, 6], cost: { stone: 2, copper: 1 }, desc: '한 번에 완성되는 따뜻한 나무 집! 문과 불빛 창문이 있어요.' },
@@ -3792,6 +3871,19 @@ window.GameCreatures = (function () {
     gun.add(gunReceiver, gunBarrel, gunCore, muzzleFlash);
     gun.visible = false;
     rightArm.add(gun);
+
+    const rod = new THREE.Group();
+    const rodPole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.065, 3.2, 6), mat(0x9e632b));
+    rodPole.rotation.x = Math.PI / 2 - 0.35;
+    rodPole.position.set(0, -0.35, 1.45);
+    const rodReel = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.14, 10), mat(0xffd24d, { metalness: 0.7 }));
+    rodReel.rotation.z = Math.PI / 2;
+    rodReel.position.set(0.14, -0.78, 0.45);
+    const rodTip = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), mat(0x66f2ff, { emissive: 0x38d9ff }));
+    rodTip.position.set(0, 0.22, 2.95);
+    rod.add(rodPole, rodReel, rodTip);
+    rod.visible = false;
+    rightArm.add(rod);
     group.add(rightArm);
 
     const wings = new THREE.Group();
@@ -3815,8 +3907,10 @@ window.GameCreatures = (function () {
         headPick.material.emissive.setHex(hasGoldTools ? 0x6e4d00 : 0x000000);
 
         const holdingGun = activeTool === 'gun';
-        pickaxe.visible = !holdingGun;
+        const holdingRod = activeTool === 'rod';
+        pickaxe.visible = !holdingGun && !holdingRod;
         gun.visible = holdingGun;
+        rod.visible = holdingRod;
         if (holdingGun && gunDef) {
           gunBodyMat.color.setHex(gunDef.bodyColor);
           gunCoreMat.color.setHex(gunDef.accentColor);
@@ -3831,6 +3925,7 @@ window.GameCreatures = (function () {
         leftArm.rotation.x = -Math.sin(t * 10) * walkAmp * 0.8;
 
         if (holdingGun) rightArm.rotation.x = -1.42 - (muzzleTimer > 0 ? muzzleTimer * 2.2 : 0);
+        else if (holdingRod) rightArm.rotation.x = -1.05 + (swingTimer > 0 ? Math.sin(swingTimer * 18) * 0.7 : Math.sin(t * 2.4) * 0.05);
         else if (swingTimer > 0) rightArm.rotation.x = -1.6 + Math.sin(swingTimer * 18) * 1.4;
         else rightArm.rotation.x = Math.sin(t * 10) * walkAmp * 0.6;
 
@@ -3869,7 +3964,16 @@ window.GameCreatures = (function () {
     head.position.set(0, 0.26, -0.14);
     pick.add(hdl, head);
 
-    root.add(gun, pick);
+    const fpRod = new THREE.Group();
+    const fpPole = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.028, 1.35, 6), mat(0x9e632b));
+    fpPole.rotation.x = -0.95;
+    fpPole.position.set(0, 0.25, -0.45);
+    const fpReel = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.06, 10), mat(0xffd24d, { metalness: 0.7 }));
+    fpReel.rotation.z = Math.PI / 2;
+    fpReel.position.set(0.05, -0.05, -0.05);
+    fpRod.add(fpPole, fpReel);
+
+    root.add(gun, pick, fpRod);
     root.visible = false;
 
     return {
@@ -3878,8 +3982,10 @@ window.GameCreatures = (function () {
         root.visible = !!visible;
         if (!visible) return;
         const isGun = activeTool === 'gun';
+        const isRod = activeTool === 'rod';
         gun.visible = isGun;
-        pick.visible = !isGun;
+        pick.visible = !isGun && !isRod;
+        fpRod.visible = isRod;
         const bob = moving ? Math.sin(t * 11) * 0.025 : Math.sin(t * 2.2) * 0.008;
         if (isGun) {
           if (gunDef) {
@@ -3891,6 +3997,9 @@ window.GameCreatures = (function () {
           flash.visible = muzzleTimer > 0;
           root.position.set(0.44, -0.34 + bob, -0.8 + (muzzleTimer > 0 ? muzzleTimer * 0.9 : 0));
           root.rotation.set(muzzleTimer > 0 ? muzzleTimer * 1.1 : 0, 0, 0);
+        } else if (isRod) {
+          root.position.set(0.44, -0.34 + bob, -0.74);
+          root.rotation.set(swingTimer > 0 ? -Math.sin(swingTimer * 16) * 0.65 : 0, 0, 0);
         } else {
           head.material.color.setHex(hasGoldTools ? 0xffd22e : 0xc2d0de);
           head.material.emissive.setHex(hasGoldTools ? 0x6e4d00 : 0x000000);
@@ -4446,6 +4555,138 @@ window.GameCreatures = (function () {
     };
   }
 
+  // ===== 4 FISHING-ONLY OCEAN MONSTER MODELS (산호 문어, 심해 초롱아귀, 진주 거북왕, 심해 성운 크라켄) =====
+  function buildOctopus(def, isKraken) {
+    const root = new THREE.Group();
+    const mainMat = organicMat(def.color);
+    const glowMat = mat(def.accent, { emissive: def.accent, emissiveIntensity: isKraken ? 0.9 : 0.55 });
+    const body = new THREE.Group();
+    const head = new THREE.Mesh(new THREE.SphereGeometry(isKraken ? 1.5 : 1.05, 16, 14), mainMat);
+    head.scale.set(1.0, isKraken ? 1.45 : 1.2, 1.05);
+    head.position.y = isKraken ? 2.5 : 1.8;
+    head.castShadow = true;
+    body.add(head);
+
+    if (isKraken) {
+      [-0.75, 0.75].forEach(side => {
+        const fin = new THREE.Mesh(new THREE.ConeGeometry(0.95, 2.2, 5), glowMat);
+        fin.position.set(side * 1.3, 3.3, -0.2);
+        fin.rotation.z = side * -0.9;
+        body.add(fin);
+      });
+      const crown = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.16, 8, 18), mat(0xffd84d, { emissive: 0x996600, metalness: 0.7 }));
+      crown.rotation.x = Math.PI / 2; crown.position.y = 4.35; body.add(crown);
+    } else {
+      const shell = new THREE.Mesh(new THREE.ConeGeometry(0.48, 0.7, 7), mat(0xffe27a, { emissive: 0x6b4700 }));
+      shell.position.set(0, 3.05, 0); body.add(shell);
+    }
+
+    const eyeMat = mat(isKraken ? 0x6bfffa : 0xffffff, { emissive: isKraken ? 0x1ad9d9 : 0x222222 });
+    [-0.42, 0.42].forEach(ex => {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(isKraken ? 0.28 : 0.22, 10, 10), eyeMat);
+      eye.position.set(ex * (isKraken ? 1.4 : 1), isKraken ? 2.25 : 1.7, isKraken ? 1.35 : 0.9);
+      body.add(eye);
+      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), mat(0x111826));
+      pupil.position.set(ex * (isKraken ? 1.4 : 1), isKraken ? 2.25 : 1.7, (isKraken ? 1.56 : 1.06));
+      body.add(pupil);
+    });
+
+    const tentacles = [];
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const tg = new THREE.Group();
+      tg.position.set(Math.cos(a) * (isKraken ? 1.15 : 0.75), isKraken ? 1.35 : 1.05, Math.sin(a) * (isKraken ? 1.15 : 0.75));
+      const len = isKraken ? 2.4 : 1.45;
+      const seg = new THREE.Mesh(new THREE.CylinderGeometry(isKraken ? 0.24 : 0.16, 0.06, len, 7), i % 2 === 0 ? mainMat : glowMat);
+      seg.position.set(Math.cos(a) * len * 0.35, -len * 0.4, Math.sin(a) * len * 0.35);
+      seg.rotation.z = -Math.cos(a) * 0.65;
+      seg.rotation.x = Math.sin(a) * 0.65;
+      tg.add(seg);
+      body.add(tg);
+      tentacles.push({ g: tg, a });
+    }
+    root.add(body);
+    return {
+      group: root,
+      animate(dt, t, speed, working) {
+        body.position.y = Math.sin(t * 3.8) * 0.28;
+        tentacles.forEach((tc, i) => {
+          const w = Math.sin(t * (working ? 9 : 4.5) + i * 0.8) * 0.32;
+          tc.g.rotation.x = Math.sin(tc.a) * w;
+          tc.g.rotation.z = -Math.cos(tc.a) * w;
+        });
+      }
+    };
+  }
+
+  function buildAngler(def) {
+    const root = new THREE.Group();
+    const mainMat = organicMat(def.color);
+    const glowMat = mat(def.accent, { emissive: def.accent, emissiveIntensity: 1.0 });
+    const body = new THREE.Group();
+    const torso = new THREE.Mesh(new THREE.SphereGeometry(1.25, 16, 12), mainMat);
+    torso.scale.set(0.95, 0.95, 1.35); torso.position.y = 1.65; torso.castShadow = true; body.add(torso);
+    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.95, 1.65, 5), mainMat);
+    tail.rotation.x = Math.PI / 2; tail.position.set(0, 1.65, -2.05); body.add(tail);
+    const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 1.6, 6), mainMat);
+    stalk.position.set(0, 2.85, 0.85); stalk.rotation.x = 0.72; body.add(stalk);
+    const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.36, 10, 10), glowMat);
+    lantern.position.set(0, 3.05, 1.65); body.add(lantern);
+    [-0.55, 0.55].forEach(ex => {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), glowMat);
+      eye.position.set(ex, 1.95, 1.25); body.add(eye);
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.14, 0.75), glowMat);
+      fin.position.set(ex * 2.1, 1.45, 0.1); body.add(fin);
+    });
+    for (let i = -2; i <= 2; i++) {
+      const tooth = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.42, 4), mat(0xffffff));
+      tooth.position.set(i * 0.24, 1.25, 1.62); body.add(tooth);
+    }
+    root.add(body);
+    return {
+      group: root,
+      animate(dt, t, speed, working) {
+        body.position.y = Math.sin(t * 4.2) * 0.24;
+        tail.rotation.y = Math.sin(t * (working ? 11 : 6.5)) * 0.42;
+        lantern.scale.setScalar(0.9 + Math.sin(t * 6) * 0.18);
+      }
+    };
+  }
+
+  function buildTurtle(def) {
+    const root = new THREE.Group();
+    const shellMat = organicMat(def.color);
+    const skinMat = mat(0x52d6a8, { roughness: 0.45 });
+    const pearlMat = mat(def.accent, { emissive: 0xcc9900, emissiveIntensity: 0.55, metalness: 0.5, roughness: 0.15 });
+    const body = new THREE.Group();
+    const shell = new THREE.Mesh(new THREE.SphereGeometry(1.55, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), shellMat);
+    shell.scale.set(1.1, 0.85, 1.25); shell.position.y = 0.85; shell.castShadow = true; body.add(shell);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(1.55, 0.22, 8, 20), pearlMat);
+    rim.rotation.x = Math.PI / 2; rim.scale.set(1.08, 1.22, 1); rim.position.y = 0.9; body.add(rim);
+    const pearlTop = new THREE.Mesh(new THREE.SphereGeometry(0.45, 12, 12), pearlMat);
+    pearlTop.position.y = 2.25; body.add(pearlTop);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.55, 12, 10), skinMat);
+    head.position.set(0, 1.2, 2.05); body.add(head);
+    [-0.24, 0.24].forEach(ex => {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), mat(0x111b2b));
+      eye.position.set(ex, 1.35, 2.48); body.add(eye);
+    });
+    const flippers = [];
+    [[-1.6, 0.9, 1.1], [1.6, 0.9, 1.1], [-1.35, 0.8, -1.2], [1.35, 0.8, -1.2]].forEach(([fx, fy, fz]) => {
+      const fl = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.22, 0.72), skinMat);
+      fl.position.set(fx, fy, fz); body.add(fl); flippers.push({ m: fl, side: fx > 0 ? 1 : -1 });
+    });
+    root.add(body);
+    return {
+      group: root,
+      animate(dt, t, speed, working) {
+        const a = Math.sin(t * (working ? 8 : 4.2)) * 0.35;
+        flippers.forEach((f, idx) => { f.m.rotation.z = f.side * (idx < 2 ? a : -a * 0.7); });
+        body.position.y = Math.sin(t * 2.8) * 0.14;
+      }
+    };
+  }
+
   function createCreatureMesh(def, isBuddy) {
     let built;
     if (def.model === 'leviathan') built = buildLeviathan(def);
@@ -4454,6 +4695,10 @@ window.GameCreatures = (function () {
     else if (def.model === 'grenwell') built = buildGrenwell(def);
     else if (def.model === 'grenwell_trainer') built = buildGrenwellTrainer(def);
     else if (def.model === 'tower_guardian') built = buildTowerGuardian(def);
+    else if (def.model === 'octopus') built = buildOctopus(def, false);
+    else if (def.model === 'kraken') built = buildOctopus(def, true);
+    else if (def.model === 'angler') built = buildAngler(def);
+    else if (def.model === 'turtle') built = buildTurtle(def);
     else built = buildRegularModel(def);
 
     built.group.scale.setScalar(def.scale || 1.0);
@@ -4981,6 +5226,7 @@ window.GameEngine = (function () {
   let tmpFogColor = null;
   let tmpCamVec = null;
   let burstGeo = null;
+  const fishing = { phase: 'idle', timer: 0, bx: 0, by: 0, bz: 0, bobber: null, line: null };
 
   const state = {
     player: {
@@ -5383,6 +5629,11 @@ window.GameEngine = (function () {
       return;
     }
     if (state.player.attackCd > 0) return;
+    if (state.activeTool === 'rod') {
+      state.player.attackCd = 0.35;
+      handleFishingAction();
+      return;
+    }
     if (state.activeTool === 'gun') { shootGun(); return; }
 
     state.player.swingTimer = 0.28;
@@ -5405,6 +5656,156 @@ window.GameEngine = (function () {
         type: 'bolt', mesh: boltMesh, x: boltMesh.position.x, y: boltMesh.position.y, z: boltMesh.position.z,
         target: monster, damage: (24 + state.player.level * 3) * dmgBonus, speed: 38, life: 1.2
       });
+    }
+  }
+
+  // ==================== 3D OCEAN FISHING SYSTEM ====================
+  function cancelFishing() {
+    if (fishing.bobber) { scene.remove(fishing.bobber); fishing.bobber = null; }
+    if (fishing.line) { scene.remove(fishing.line); fishing.line = null; }
+    fishing.phase = 'idle';
+    fishing.timer = 0;
+  }
+
+  function findOceanSpot() {
+    if (activeZone !== 'outside') return null;
+    const p = state.player;
+    const fwdX = -Math.sin(cam.yaw), fwdZ = -Math.cos(cam.yaw);
+    for (let dist = 8; dist <= 30; dist += 2.5) {
+      const tx = p.x + fwdX * dist, tz = p.z + fwdZ * dist;
+      if (window.GameWorld.getBaseTerrainHeight(tx, tz) < -0.25) return { x: tx, z: tz };
+    }
+    // Also check nearby angles if player is standing right on the beach or whale pier
+    for (let i = 0; i < 8; i++) {
+      const ang = cam.yaw + (i / 8) * Math.PI * 2;
+      const tx = p.x - Math.sin(ang) * 14, tz = p.z - Math.cos(ang) * 14;
+      if (window.GameWorld.getBaseTerrainHeight(tx, tz) < -0.25) return { x: tx, z: tz };
+    }
+    return null;
+  }
+
+  function rollFishingCatch() {
+    const pool = window.GameData.FISHING_POOL || [];
+    const total = pool.reduce((s, x) => s + (x.weight || 1), 0);
+    let r = Math.random() * total;
+    for (const item of pool) {
+      r -= (item.weight || 1);
+      if (r <= 0) return item;
+    }
+    return pool[0] || null;
+  }
+
+  function handleFishingAction() {
+    const p = state.player;
+    if (fishing.phase === 'idle') {
+      const spot = findOceanSpot();
+      if (!spot) {
+        window.GameUI.toast('🌊 바닷가, 고래 다리, 또는 바다 위에서 바다를 보고 낚시찌를 던져 보세요!', 'warn');
+        return;
+      }
+      p.swingTimer = 0.28;
+      p.rotY = Math.atan2(spot.x - p.x, spot.z - p.z);
+      const bob = new THREE.Group();
+      const top = new THREE.Mesh(new THREE.SphereGeometry(0.45, 12, 10, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xff3b5c, emissive: 0xaa1133, roughness: 0.25 }));
+      const bot = new THREE.Mesh(new THREE.SphereGeometry(0.45, 12, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25 }));
+      const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.7, 6), new THREE.MeshBasicMaterial({ color: 0xffe46b }));
+      tip.position.y = 0.55;
+      bob.add(top, bot, tip);
+      bob.position.set(spot.x, 0.1, spot.z);
+      scene.add(bob);
+
+      const lineGeo = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(p.x, p.y + 2.5, p.z),
+        new THREE.Vector3(spot.x, 0.3, spot.z)
+      ]);
+      const line = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: 0xd8f6ff, transparent: true, opacity: 0.85 }));
+      scene.add(line);
+
+      fishing.bobber = bob;
+      fishing.line = line;
+      fishing.bx = spot.x; fishing.by = 0.1; fishing.bz = spot.z;
+      fishing.phase = 'waiting';
+      fishing.timer = 2.0 + Math.random() * 2.2;
+      window.GameAudio.fishCast();
+      spawnBurst(spot.x, 0.4, spot.z, 0x99ecff, 12, 6);
+      window.GameUI.toast('🎣 낚시찌를 바다에 던졌어! ❗ 입질이 오면 바로 클릭/터치해 당겨 줘!', 'success');
+      return;
+    }
+
+    if (fishing.phase === 'waiting') {
+      cancelFishing();
+      window.GameUI.toast('🎣 너무 일찍 당겼어! 입질 알림(❗)이 뜰 때 당겨 보세요!', 'warn');
+      return;
+    }
+
+    if (fishing.phase === 'bite') {
+      const bx = fishing.bx, bz = fishing.bz;
+      cancelFishing();
+      p.swingTimer = 0.35;
+      const entry = rollFishingCatch();
+      if (!entry) return;
+      const def = window.GameData.SPECIES[entry.speciesId];
+      if (!def) return;
+
+      window.GameAudio.fishCatch();
+      spawnBurst(bx, 1.0, bz, 0x7ef5ff, 26, 12);
+      spawnBurst(bx, 1.8, bz, def.accent || 0xffdf4d, 22, 11);
+      if (entry.bonusGold) state.resources.gold += entry.bonusGold;
+      if (entry.bonusDiamond) state.resources.diamond += entry.bonusDiamond;
+      gainXp(def.rarity === '전설' ? 180 : (def.rarity === '영웅' ? 95 : 55));
+
+      const newBuddy = createBuddyRecord(entry.speciesId, { x: p.x + 2, y: p.y, z: p.z + 2 });
+      const bonusTxt = (entry.bonusGold ? ` 🪙금+${entry.bonusGold}` : '') + (entry.bonusDiamond ? ` 💎다이아+${entry.bonusDiamond}` : '');
+      if (!newBuddy) {
+        window.GameUI.toast(`🎣 [${def.rarity}] ${def.emoji} ${def.name}을(를) 낚았지만 보관장치(${getStoredCount()}/${getStorageCapacity()})가 가득 찼어! 업그레이드해 줘!${bonusTxt}`, 'warn');
+      } else {
+        const where = newBuddy.inParty ? '파티로 합류했어!' : `광부의 천국 보관장치로 보냈어! (${getStoredCount()}/${getStorageCapacity()})`;
+        window.GameUI.toast(`🎣✨ [${def.rarity}] ${def.emoji} ${def.name} 바다 낚시 성공!! ${where}${bonusTxt}`, 'gold');
+        floatTextAt3D(p.x, p.y + 3.8, p.z, `🎣 [${def.rarity}] ${def.emoji} ${def.name} 획득!!`, def.rarity === '전설' ? '#ffdf4d' : '#7ef5ff');
+      }
+      saveGame();
+    }
+  }
+
+  function updateFishing(dt) {
+    if (fishing.phase === 'idle') return;
+    const p = state.player;
+    if (state.activeTool !== 'rod' || activeZone !== 'outside' || Math.hypot(p.x - fishing.bx, p.z - fishing.bz) > 36) {
+      cancelFishing();
+      return;
+    }
+    const t = state.totalTime;
+    fishing.timer -= dt;
+    if (fishing.phase === 'waiting') {
+      fishing.by = 0.1 + Math.sin(t * 3.8) * 0.16;
+      if (fishing.timer <= 0) {
+        fishing.phase = 'bite';
+        fishing.timer = 2.6;
+        window.GameAudio.fishBite();
+        spawnBurst(fishing.bx, 0.5, fishing.bz, 0x99f6ff, 18, 9);
+        floatTextAt3D(fishing.bx, 2.2, fishing.bz, '❗ 입질이다!! 지금 당겨!!', '#ffe44d');
+      }
+    } else if (fishing.phase === 'bite') {
+      fishing.by = -0.35 + Math.sin(t * 28) * 0.22;
+      if (Math.random() < dt * 10) spawnBurst(fishing.bx, 0.35, fishing.bz, 0xb8f4ff, 3, 5);
+      if (fishing.timer <= 0) {
+        cancelFishing();
+        window.GameAudio.captureFail();
+        window.GameUI.toast('💨 아깝다! 바다 괴물이 도망갔어! 다시 낚시찌를 던져 봐!', 'warn');
+        return;
+      }
+    }
+    if (fishing.bobber) {
+      fishing.bobber.position.set(fishing.bx, fishing.by, fishing.bz);
+      fishing.bobber.rotation.z = Math.sin(t * (fishing.phase === 'bite' ? 24 : 3.2)) * (fishing.phase === 'bite' ? 0.5 : 0.14);
+    }
+    if (fishing.line && fishing.line.geometry) {
+      const pos = fishing.line.geometry.attributes.position;
+      const rodTipX = p.x - Math.sin(cam.yaw) * 2.2;
+      const rodTipZ = p.z - Math.cos(cam.yaw) * 2.2;
+      pos.setXYZ(0, rodTipX, p.y + 2.8, rodTipZ);
+      pos.setXYZ(1, fishing.bx, fishing.by + 0.4, fishing.bz);
+      pos.needsUpdate = true;
     }
   }
 
@@ -6338,7 +6739,7 @@ window.GameEngine = (function () {
 
     if (fpWeapon) fpWeapon.update(cam.firstPerson, state.activeTool, gunDef, state.upgrades.goldTools, p.swingTimer, p.muzzleTimer, state.totalTime, Math.hypot(p.vx, p.vz) > 1);
 
-    if ((mouseLeftHeld || touchInput.attackHeld) && !state.buildMode && p.attackCd <= 0) doPrimaryAction();
+    if ((mouseLeftHeld || touchInput.attackHeld) && !state.buildMode && state.activeTool !== 'rod' && p.attackCd <= 0) doPrimaryAction();
 
     updateBuildGhost();
 
@@ -6907,11 +7308,16 @@ window.GameEngine = (function () {
   }
 
   function selectTool(tool) {
+    if (tool !== 'rod' && fishing.phase !== 'idle') cancelFishing();
     state.activeTool = tool;
     if (window.GameUI) {
       window.GameUI.updateHotbar();
       const gunDef = window.GameData.GUNS[state.equippedGun] || window.GameData.GUNS.basic_gun;
-      window.GameUI.toast(tool === 'gun' ? `${gunDef.icon} ${gunDef.name} 장착!` : '⛏️ 곡괭이 장착!', 'success');
+      window.GameUI.toast(
+        tool === 'gun' ? `${gunDef.icon} ${gunDef.name} 장착!`
+          : (tool === 'rod' ? '🎣 바다 낚시대 장착! 바닷가나 고래 다리에서 클릭해 희귀 바다 괴물을 낚아 봐!' : '⛏️ 곡괭이 장착!'),
+        'success'
+      );
     }
   }
   function equipGun(gunId) {
@@ -7223,6 +7629,7 @@ window.GameEngine = (function () {
       }
       if (e.code === 'Digit1') selectTool('pickaxe');
       if (e.code === 'Digit2') selectTool('gun');
+      if (e.code === 'KeyL') selectTool('rod');
       if (e.code === 'Digit3') selectSphere('basic');
       if (e.code === 'Digit4') selectSphere('gold');
       if (e.code === 'Digit5') selectSphere('legend');
@@ -7633,7 +8040,7 @@ window.GameEngine = (function () {
     const dt = Math.min(0.05, clock.getDelta());
     state.totalTime += dt;
     if (running && !pausedModal) {
-      updatePlayer(dt); updateBuddies(dt); updateWildMonsters(dt); updateProjectiles(dt); updateWorldAnimations(dt);
+      updatePlayer(dt); updateBuddies(dt); updateWildMonsters(dt); updateProjectiles(dt); updateWorldAnimations(dt); updateFishing(dt);
       if (window.GameMultiplayer) window.GameMultiplayer.update(dt, state.totalTime, state, activeZone);
       hudTimer += dt;
       if (hudTimer >= 0.08 && window.GameUI) {
@@ -7669,7 +8076,7 @@ window.GameEngine = (function () {
   }
 
   return {
-    init, startNewGame, continueGame, hasSave, getState: () => state, isTouchDevice,
+    init, startNewGame, continueGame, hasSave, getState: () => state, getFishingState: () => fishing, isTouchDevice,
     setPaused: v => {
       pausedModal = v;
       if (v) {
@@ -7876,10 +8283,30 @@ window.GameUI = (function () {
     document.querySelectorAll('.sphere-slot').forEach(btn => btn.classList.toggle('active', btn.dataset.sphere === st.selectedSphere));
 
     // Sync Mobile Action Button labels & icons dynamically!
+    const fState = window.GameEngine.getFishingState ? window.GameEngine.getFishingState() : null;
     if (el('m-atk-icon') && el('m-atk-lbl')) {
       if (st.buildMode) { el('m-atk-icon').textContent = '🏠'; el('m-atk-lbl').textContent = '설치'; }
+      else if (st.activeTool === 'rod') {
+        if (fState && fState.phase === 'bite') { el('m-atk-icon').textContent = '❗'; el('m-atk-lbl').textContent = '당겨!!'; }
+        else if (fState && fState.phase === 'waiting') { el('m-atk-icon').textContent = '🎣'; el('m-atk-lbl').textContent = '대기중'; }
+        else { el('m-atk-icon').textContent = '🎣'; el('m-atk-lbl').textContent = '던지기'; }
+      }
       else if (st.activeTool === 'gun') { el('m-atk-icon').textContent = gunDef.icon; el('m-atk-lbl').textContent = '발사'; }
       else { el('m-atk-icon').textContent = '⛏️'; el('m-atk-lbl').textContent = '채굴'; }
+    }
+    const fBanner = el('fishing-banner');
+    if (fBanner) {
+      if (fState && fState.phase === 'bite') {
+        fBanner.classList.remove('hidden');
+        fBanner.classList.add('bite-now');
+        fBanner.textContent = '❗ 입질이다!! 지금 좌클릭 / 🎣 버튼을 눌러 끌어올려!';
+      } else if (fState && fState.phase === 'waiting') {
+        fBanner.classList.remove('hidden', 'bite-now');
+        fBanner.textContent = '🎣 바다 낚시 중... 물고기가 물기를 기다리는 중...';
+      } else {
+        fBanner.classList.add('hidden');
+        fBanner.classList.remove('bite-now');
+      }
     }
     if (el('m-cap-icon') && el('m-cap-lbl')) {
       if (st.buildMode) { el('m-cap-icon').textContent = '🗑️'; el('m-cap-lbl').textContent = '철거'; }
@@ -8107,9 +8534,12 @@ window.GameUI = (function () {
     allSpec.forEach(def => {
       const cnt = st.caughtSpecies[def.id] || 0;
       const reg = window.GameData.REGIONS[def.region];
+      const locBadge = def.fishingOnly
+        ? `🎣 바다 낚시 전용 · [${def.rarity || '희귀'}]`
+        : `${def.isBoss ? `👑 ${def.bossTitle} · ` : ''}${reg ? `${reg.icon} ${reg.name}` : ''}`;
       const card = document.createElement('div');
-      card.className = 'dex-card' + (cnt > 0 ? ' caught' : '') + (def.isBoss ? ' boss-card' : '');
-      card.innerHTML = `<div style="display:flex;justify-content:space-between;font-weight:900;font-size:14px"><span>${def.emoji} ${def.name}</span><span style="font-size:11px;color:${cnt > 0 ? '#78ffbc' : '#94a8bf'}">${cnt > 0 ? `포획 ${cnt}마리` : '미포획'}</span></div><div style="font-size:11px;color:#ffe27a">${def.isBoss ? `👑 ${def.bossTitle} · ` : ''}${reg.icon} ${reg.name}</div><div style="font-size:11.5px;color:#c3daf2;line-height:1.45">${def.desc}</div>`;
+      card.className = 'dex-card' + (cnt > 0 ? ' caught' : '') + (def.isBoss || def.rarity === '전설' ? ' boss-card' : '');
+      card.innerHTML = `<div style="display:flex;justify-content:space-between;font-weight:900;font-size:14px"><span>${def.emoji} ${def.name}</span><span style="font-size:11px;color:${cnt > 0 ? '#78ffbc' : '#94a8bf'}">${cnt > 0 ? `획득 ${cnt}마리` : '미획득'}</span></div><div style="font-size:11px;color:${def.fishingOnly ? '#7ef5ff' : '#ffe27a'}">${locBadge}</div><div style="font-size:11.5px;color:#c3daf2;line-height:1.45">${def.desc}</div>`;
       dGrid.appendChild(card);
     });
   }
