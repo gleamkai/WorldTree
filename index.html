@@ -4,28 +4,26 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>괴물 친구 대모험 3D — 세계수와 레비아탄의 섬</title>
-  <link rel="stylesheet" href="style.css?v=4" />
+  <link rel="stylesheet" href="style.css?v=14" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"
           onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js';document.head.appendChild(s);"></script>
 </head>
 <body>
-  <!-- 3D Canvas Container -->
   <div id="game-container"></div>
 
-  <!-- Title / Start Overlay -->
   <div id="title-screen" class="overlay-screen">
     <div class="title-card">
       <div class="title-badge">✨ 3D 괴물 포획 &amp; 동료 작업 어드벤처 ✨</div>
       <h1>괴물 친구 대모험 3D</h1>
       <p class="title-sub">
         괴물과 거대 보스를 포획해서 친구로 만들고, 함께 광석과 <strong>금(Gold)</strong>을 캐며<br />
-        세계수·광부의 천국·새들의 천국·괴물의 천국·하늘섬·고래의 집(그렌웰)·방사능 지역을 탐험하세요!
+        세계수(내부 포털)·광부의 천국·새들의 천국·괴물의 천국·하늘섬·고래의 집(그렌웰)·방사능 지역을 탐험하세요!
       </p>
       <div class="title-features">
-        <div class="feat-pill">🐋 4대 거대 보스 (그렌웰·레비아탄·괴장어·천공의 제왕)</div>
+        <div class="feat-pill">🐋 5대 거대 보스 (그렌웰·조련사·레비아탄·괴장어·천공의 제왕)</div>
         <div class="feat-pill">🔫 레이저 총·황금 라이플 &amp; 인벤토리</div>
-        <div class="feat-pill">⛏️ 동료와 함께 광석 &amp; 금 채굴</div>
-        <div class="feat-pill">🗺️ 설계도 8개 지역 완벽 구현</div>
+        <div class="feat-pill">🏠 3D 집 짓기 &amp; 세계수 내부 전용 보스</div>
+        <div class="feat-pill">🌀 세계수 비밀 포털 &amp; 설계도 8개 지역</div>
       </div>
       <div class="title-actions">
         <button id="btn-start-game" class="btn-primary btn-lg">🚀 모험 시작하기</button>
@@ -36,19 +34,18 @@
         <span><b>WASD / 방향키</b> 이동</span>
         <span><b>마우스 이동</b> 360° 자유 시점</span>
         <span><b>Space</b> 점프</span>
-        <span><b>좌클릭(꾹) / F</b> 채굴·공격</span>
-        <span><b>우클릭 / E</b> 포획구 던지기</span>
-        <span><b>V</b> 1인칭/3인칭</span>
-        <span><b>T</b> 동료 작업</span>
-        <span><b>G</b> 타기</span>
-        <span><b>F11 / ⛶</b> 전체화면</span>
+        <span><b>1·2</b> 곡괭이/총</span>
+        <span><b>좌클릭(꾹)</b> 채굴·사격</span>
+        <span><b>우클릭/E</b> 포획구 1발 던지기</span>
+        <span><b>C</b> 집 짓기</span>
+        <span><b>I</b> 인벤토리</span>
+        <span><b>V</b> 1/3인칭</span>
+        <span><b>T·G</b> 작업/타기</span>
       </div>
     </div>
   </div>
 
-  <!-- In-Game HUD -->
   <div id="hud" class="hidden">
-    <!-- Top Left: Player Status + Resources -->
     <div class="hud-top-left">
       <div class="player-card glass">
         <div class="player-row">
@@ -77,7 +74,6 @@
       </div>
     </div>
 
-    <!-- Top Center: Region Banner + Boss Bar -->
     <div class="hud-top-center">
       <div id="region-pill" class="region-pill glass">
         <span id="region-icon">🏘️</span>
@@ -91,11 +87,10 @@
         <div class="bar-wrap boss-hp-track">
           <div id="boss-hp-fill" class="bar-fill boss-fill" style="width:100%"></div>
         </div>
-        <div class="boss-hint">💡 체력을 낮춘 뒤 <b>E / 우클릭</b>으로 포획구를 던져 친구로 만드세요!</div>
+        <div class="boss-hint">💡 총(2)으로 체력을 낮춘 뒤 <b>우클릭 / E</b>로 포획구를 던져 친구로 만드세요!</div>
       </div>
     </div>
 
-    <!-- Top Right: Minimap + Quick Buttons -->
     <div class="hud-top-right">
       <div class="minimap-box glass">
         <canvas id="minimap-canvas" width="184" height="184"></canvas>
@@ -109,14 +104,12 @@
       </div>
     </div>
 
-    <!-- Center Crosshair & Target Info -->
     <div id="crosshair"></div>
     <div id="pointer-hint" class="pointer-hint glass">🖱️ 화면 클릭: 자유 시점 시작 · <b>V</b> 1인칭/3인칭 · <b>ESC</b> 마우스 풀기</div>
     <div id="target-tooltip" class="target-tooltip glass hidden"></div>
     <div id="region-banner" class="region-banner hidden"></div>
     <div id="toast-container" class="toast-container"></div>
 
-    <!-- Left Bottom: Active Buddy Party -->
     <div class="hud-bottom-left">
       <div class="party-header">
         <span>🐾 함께 일하는 동료 (<span id="party-count">0</span>/4)</span>
@@ -129,7 +122,6 @@
       </div>
     </div>
 
-    <!-- Bottom Center: Build Palette (when in Build Mode) + Hotbar -->
     <div class="hud-bottom-center">
       <div id="build-bar" class="build-bar glass hidden">
         <div class="build-bar-head">
@@ -155,7 +147,7 @@
           <span id="hotbar-gun-name" class="slot-name">레이저총</span>
         </button>
         <div class="hotbar-divider"></div>
-        <button class="slot-btn sphere-slot active" data-sphere="basic" title="3번: 일반 포획구 (우클릭/E 꾹 눌러 연사!)">
+        <button class="slot-btn sphere-slot active" data-sphere="basic" title="3번: 일반 포획구 (우클릭/E로 1발씩 던지기)">
           <span class="slot-key">3</span>
           <span class="slot-icon">🔵</span>
           <span class="slot-name">일반구</span>
@@ -181,23 +173,21 @@
       </div>
     </div>
 
-    <!-- Bottom Right: Compact Controls Help -->
     <div class="hud-bottom-right glass">
       <div class="help-line"><b>1</b> 곡괭이 · <b>2</b> 총 · <b>C</b> 집 짓기 · <b>I</b> 인벤토리</div>
       <div class="help-line"><b>WASD</b> 이동 · <b>Space</b> 점프 · <b>Shift</b> 달리기</div>
-      <div class="help-line"><b>좌클릭(꾹)</b> 채굴·사격 · <b>우클릭/E(꾹)</b> 볼 연사!</div>
+      <div class="help-line"><b>좌클릭(꾹)</b> 채굴·사격 · <b>우클릭/E</b> 포획구 던지기</div>
       <div class="help-line"><b>V</b> 1/3인칭 · <b>T</b> 작업 · <b>G</b> 타기 · <b>🌀</b> 세계수 포털</div>
     </div>
   </div>
 
-  <!-- Modal: Inventory (I) -->
   <div id="modal-inventory" class="modal hidden">
     <div class="modal-card glass modal-wide">
       <div class="modal-header">
         <h2>🎒 탐험가 인벤토리 (가방)</h2>
         <button class="modal-close" data-close="modal-inventory">✕</button>
       </div>
-      <p class="modal-desc">아이템을 클릭해 상세 정보를 보고 <b>장착</b>하거나 <b>사용</b>할 수 있어요! (단축키: <b>I</b>)</p>
+      <p class="modal-desc">아이템을 클릭(또는 더블클릭)해 바로 <b>장착</b>하거나 <b>사용</b>할 수 있어요! (단축키: <b>I</b>)</p>
       <div class="inv-sections">
         <div class="inv-section-title">⚔️ 무기 &amp; 장비</div>
         <div id="inv-grid-gear" class="inv-grid"></div>
@@ -216,19 +206,17 @@
     </div>
   </div>
 
-  <!-- Modal: Crafting & Upgrades (B) -->
   <div id="modal-craft" class="modal hidden">
     <div class="modal-card glass">
       <div class="modal-header">
         <h2>🔨 마을 제작대 &amp; 장비 업그레이드</h2>
         <button class="modal-close" data-close="modal-craft">✕</button>
       </div>
-      <p class="modal-desc">광석과 <b>금(Gold)</b>을 사용해 포획구, 강력한 장비, 하늘섬 날개, 방사능 방호복을 만드세요!</p>
+      <p class="modal-desc">광석과 <b>금(Gold)</b>을 사용해 포획구, 강력한 총, 하늘섬 날개, 방사능 방호복을 만드세요!</p>
       <div id="craft-grid" class="craft-grid"></div>
     </div>
   </div>
 
-  <!-- Modal: Buddy Management & Monster Dex (Tab) -->
   <div id="modal-dex" class="modal hidden">
     <div class="modal-card glass modal-wide">
       <div class="modal-header">
@@ -237,20 +225,19 @@
       </div>
       <div class="modal-tabs">
         <button class="tab-btn active" data-tab="buddies">🤝 잡은 동료 (<span id="total-caught-count">0</span>)</button>
-        <button class="tab-btn" data-tab="dex">📖 괴물·보스 도감 (<span id="dex-progress">0/14</span>)</button>
+        <button class="tab-btn" data-tab="dex">📖 괴물·보스 도감 (<span id="dex-progress">0/15</span>)</button>
       </div>
       <div id="tab-buddies" class="tab-content">
         <p class="modal-desc">동료를 <b>파티(최대 4마리)</b>에 넣어 함께 모험하거나, <b>마을 일꾼</b>으로 배치해 자동으로 금과 광석을 캐게 하세요!</p>
         <div id="buddies-list" class="buddies-grid"></div>
       </div>
       <div id="tab-dex" class="tab-content hidden">
-        <p class="modal-desc">무인도 대탐험의 괴물들과 4대 거대 보스(그렌웰, 심연 레비아탄, 괴장어, 천공의 제왕)를 모두 포획해 보세요!</p>
+        <p class="modal-desc">무인도 대탐험의 괴물들과 5대 거대 보스(그렌웰, 그렌웰 조련사, 심연 레비아탄, 괴장어, 천공의 제왕)를 모두 포획해 보세요!</p>
         <div id="dex-grid" class="dex-grid"></div>
       </div>
     </div>
   </div>
 
-  <!-- Modal: Full World Map (M) -->
   <div id="modal-map" class="modal hidden">
     <div class="modal-card glass">
       <div class="modal-header">
@@ -265,15 +252,13 @@
     </div>
   </div>
 
-  <!-- Floating Damage/Loot Layer -->
   <div id="floating-layer"></div>
 
-  <!-- Game Scripts (Classic defer order so both file:// and http:// work seamlessly!) -->
-  <script src="js/audio.js?v=4"></script>
-  <script src="js/data.js?v=4"></script>
-  <script src="js/world.js?v=4"></script>
-  <script src="js/creatures.js?v=4"></script>
-  <script src="js/engine.js?v=4"></script>
-  <script src="js/ui.js?v=4"></script>
+  <script src="js/audio.js?v=14"></script>
+  <script src="js/data.js?v=14"></script>
+  <script src="js/world.js?v=14"></script>
+  <script src="js/creatures.js?v=14"></script>
+  <script src="js/engine.js?v=14"></script>
+  <script src="js/ui.js?v=14"></script>
 </body>
 </html>
