@@ -5592,19 +5592,23 @@ window.GameEngine = (function () {
     ore.hp -= damage;
     ore.shakeTimer = 0.25;
     const isGold = ore.type === 'gold';
-    window.GameAudio.mineHit(isGold);
-    spawnBurst(ore.x, ore.y + 1.5, ore.z, ore.def.color, isGold ? 10 : 6, 6);
-    floatTextAt3D(ore.x, ore.y + 2.6, ore.z, `-${damage}`, isGold ? '#ffe24d' : '#ffffff');
+    const isPlayer = !actorName;
+    if (isPlayer) {
+      window.GameAudio.mineHit(isGold);
+      floatTextAt3D(ore.x, ore.y + 2.6, ore.z, `-${damage}`, isGold ? '#ffe24d' : '#ffffff');
+    }
+    spawnBurst(ore.x, ore.y + 1.5, ore.z, ore.def.color, isGold ? 8 : 5, 5);
 
     if (ore.hp <= 0) {
       const amt = ore.def.yieldMin + Math.floor(Math.random() * (ore.def.yieldMax - ore.def.yieldMin + 1));
       state.resources[ore.type] = (state.resources[ore.type] || 0) + amt;
       gainXp(ore.def.xp);
-      window.GameAudio.oreBreak(isGold);
-      spawnBurst(ore.x, ore.y + 1.6, ore.z, ore.def.color, 18, 9);
-      const who = actorName ? `${actorName}: ` : '';
-      floatTextAt3D(ore.x, ore.y + 3.1, ore.z, `${who}+${amt} ${ore.def.icon} ${ore.def.name}`, isGold ? '#ffd84d' : '#8ef7ff');
-      if (isGold) window.GameUI.toast(`🪙 ${who}금(Gold) +${amt} 획득!`, 'gold');
+      spawnBurst(ore.x, ore.y + 1.6, ore.z, ore.def.color, 16, 8);
+      if (isPlayer) {
+        window.GameAudio.oreBreak(isGold);
+        floatTextAt3D(ore.x, ore.y + 3.1, ore.z, `+${amt} ${ore.def.icon} ${ore.def.name}`, isGold ? '#ffd84d' : '#8ef7ff');
+        if (isGold) window.GameUI.toast(`🪙 금(Gold) +${amt} 획득!`, 'gold');
+      }
       ore.mesh.visible = false;
       ore.respawnTimer = 28;
       saveGame();
@@ -5963,17 +5967,39 @@ window.GameEngine = (function () {
       [-2.1, 2.1].forEach(wx => { const w = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.2, 0.25), winMat); w.position.set(wx, 2.8, 3.12); g.add(w); });
       const ch = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.4, 0.95), m(0x7c6f66, tex ? { bumpMap: tex.rock.bumpMap, bumpScale: 0.25 } : {})); ch.position.set(2.0, 6.4, -1.2); g.add(ch);
     } else if (type === 'gold_mansion') {
-      const f1 = new THREE.Mesh(new THREE.BoxGeometry(10, 4.5, 8), m(0xf5ecd8, tex ? { bumpMap: tex.rock.bumpMap, bumpScale: 0.12 } : {})); f1.position.y = 2.25; f1.castShadow = !isGhost; g.add(f1);
-      const f2 = new THREE.Mesh(new THREE.BoxGeometry(8.6, 3.8, 6.8), m(0xfff5e0)); f2.position.y = 6.2; f2.castShadow = !isGhost; g.add(f2);
-      const goldMat = m(0xffd236, { emissive: 0x6e4c00, metalness: 0.78, roughness: 0.18 });
+      const wallMat = m(0xffefc2, Object.assign({ emissive: 0x5c3e00, emissiveIntensity: 0.36, metalness: 0.35, roughness: 0.26 }, tex ? { bumpMap: tex.rock.bumpMap, bumpScale: 0.12 } : {}));
+      const f1 = new THREE.Mesh(new THREE.BoxGeometry(10, 4.5, 8), wallMat); f1.position.y = 2.25; f1.castShadow = !isGhost; g.add(f1);
+      const f2 = new THREE.Mesh(new THREE.BoxGeometry(8.6, 3.8, 6.8), wallMat); f2.position.y = 6.2; f2.castShadow = !isGhost; g.add(f2);
+      const goldMat = m(0xffe047, { emissive: 0xffa800, emissiveIntensity: 0.9, metalness: 0.85, roughness: 0.14 });
+      const brightGold = m(0xfff499, { emissive: 0xffcf2e, emissiveIntensity: 1.25, metalness: 0.65, roughness: 0.12 });
       const roof = new THREE.Mesh(new THREE.ConeGeometry(7.2, 3.6, 4), goldMat); roof.position.y = 9.8; roof.rotation.y = Math.PI / 4; g.add(roof);
-      const trim = new THREE.Mesh(new THREE.BoxGeometry(10.4, 0.45, 8.4), goldMat); trim.position.y = 4.45; g.add(trim);
-      const door = new THREE.Mesh(new THREE.BoxGeometry(2.2, 3.0, 0.3), m(0x78441a)); door.position.set(0, 1.5, 4.02); g.add(door);
-      const winMat = m(0xfff2a6, { emissive: 0xffc830, emissiveIntensity: 0.9 });
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.5, 8.5), brightGold); trim.position.y = 4.45; g.add(trim);
+      const trim2 = new THREE.Mesh(new THREE.BoxGeometry(9.1, 0.4, 7.3), brightGold); trim2.position.y = 8.05; g.add(trim2);
+      [[-4.9, -3.9], [4.9, -3.9], [-4.9, 3.9], [4.9, 3.9]].forEach(([cx, cz]) => {
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.42, 4.5, 8), goldMat);
+        col.position.set(cx, 2.25, cz); g.add(col);
+      });
+      const door = new THREE.Mesh(new THREE.BoxGeometry(2.2, 3.0, 0.3), m(0x8c4d19, { emissive: 0x3b1c00, emissiveIntensity: 0.3 })); door.position.set(0, 1.5, 4.02); g.add(door);
+      const winMat = m(0xfff7b8, { emissive: 0xffcf33, emissiveIntensity: 1.4 });
       [-3.1, 3.1].forEach(wx => {
         const w1 = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.5, 0.25), winMat); w1.position.set(wx, 2.5, 4.02); g.add(w1);
         const w2 = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.4, 0.25), winMat); w2.position.set(wx * 0.8, 6.3, 3.45); g.add(w2);
       });
+      const crown = new THREE.Mesh(new THREE.OctahedronGeometry(1.25, 0), brightGold);
+      crown.position.y = 12.8; g.add(crown);
+      const halo = new THREE.Mesh(new THREE.TorusGeometry(2.4, 0.16, 8, 24), brightGold);
+      halo.rotation.x = Math.PI / 2; halo.position.y = 12.4; g.add(halo);
+      g.userData.mansionCrown = crown;
+      g.userData.mansionHalo = halo;
+      if (!isGhost) {
+        const aura = new THREE.Mesh(
+          new THREE.SphereGeometry(8.2, 16, 12),
+          new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.14, blending: THREE.AdditiveBlending, depthWrite: false })
+        );
+        aura.position.y = 5.8; g.add(aura);
+        const glowLight = new THREE.PointLight(0xffdd55, 2.8, 48);
+        glowLight.position.set(0, 8.5, 2.5); g.add(glowLight);
+      }
     } else if (type === 'wood_block') {
       const blk = new THREE.Mesh(new THREE.BoxGeometry(3, 3, 3), woodM(0xc4945e)); blk.position.y = 1.5; blk.castShadow = !isGhost; blk.receiveShadow = !isGhost; g.add(blk);
     } else if (type === 'window_wall') {
@@ -6548,7 +6574,6 @@ window.GameEngine = (function () {
         goldGain = Math.max(1, Math.round(goldGain * mult));
         oreGain = Math.max(1, Math.round(oreGain * mult));
         state.resources.gold += goldGain; state.resources.iron += oreGain;
-        window.GameUI.toast(`⛏️ 광부의 천국 보관 괴물 ${baseWorkers.length}마리가 🪙금 +${goldGain}, ⚙️철 +${oreGain} 채굴!`, 'gold');
       }
     }
   }
@@ -7074,6 +7099,15 @@ window.GameEngine = (function () {
     for (const b of state.placedBuildings) {
       if (b.type === 'campfire' && Math.hypot(b.x - p.x, b.z - p.z) < 12) nearCampfire = true;
       if (b.type === 'gold_drill') { drillCount++; if (b.mesh && b.mesh.children[2]) b.mesh.children[2].rotation.y += dt * 3; }
+      if (b.type === 'gold_mansion' && b.mesh && b.mesh.userData) {
+        if (b.mesh.userData.mansionCrown) {
+          b.mesh.userData.mansionCrown.rotation.y += dt * 1.8;
+          b.mesh.userData.mansionCrown.position.y = 12.8 + Math.sin(state.totalTime * 2.6) * 0.35;
+        }
+        if (b.mesh.userData.mansionHalo) {
+          b.mesh.userData.mansionHalo.rotation.z += dt * 1.2;
+        }
+      }
       if (b.type === 'berry_farm') farmCount++;
       if (b.type === 'stone_pit') pitCount++;
     }
