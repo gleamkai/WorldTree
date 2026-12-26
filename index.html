@@ -1307,8 +1307,6 @@ body.mobile-ui .build-slot { flex: 0 0 auto; min-width: 66px; padding: 4px 6px; 
 </style>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"
           onerror="var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';s.onerror=function(){var s2=document.createElement('script');s2.src='https://unpkg.com/three@0.128.0/build/three.min.js';document.head.appendChild(s2);};document.head.appendChild(s);"></script>
-  <script async src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"
-          onerror="var p=document.createElement('script');p.async=true;p.src='https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';document.head.appendChild(p);"></script>
 </head>
 <body>
   <div id="game-container"></div>
@@ -1676,12 +1674,13 @@ body.mobile-ui .build-slot { flex: 0 0 auto; min-width: 66px; padding: 4px 6px; 
       </div>
 
       <div id="mp-offline-panel" class="mp-panel">
-        <div class="mp-action-box">
-          <button id="btn-mp-create" class="btn-primary mp-big-btn">🚀 새 방 만들기 (4자리 번호 생성)</button>
+        <div class="mp-action-box" style="display:flex;gap:8px;flex-wrap:wrap">
+          <button id="btn-mp-public" class="btn-primary mp-big-btn" style="flex:1 1 200px">⚡ 공개 광장 바로 입장 (방 0000)</button>
+          <button id="btn-mp-create" class="btn-secondary mp-big-btn" style="flex:1 1 200px">🚀 비밀 방 만들기 (랜덤 4자리)</button>
         </div>
-        <div class="mp-divider">또는 친구 방 번호로 들어가기</div>
+        <div class="mp-divider">또는 친구와 같은 4자리 방 번호 입력</div>
         <div class="mp-join-row">
-          <input id="mp-code-input" class="mp-input mp-code-input" type="tel" inputmode="numeric" maxlength="4" placeholder="방 번호 4자리 (예: 3742)" />
+          <input id="mp-code-input" class="mp-input mp-code-input" type="tel" inputmode="numeric" maxlength="4" placeholder="방 번호 4자리 (예: 0000)" />
           <button id="btn-mp-join" class="btn-secondary mp-join-btn">🚪 방 입장</button>
         </div>
       </div>
@@ -4759,10 +4758,16 @@ window.GameCreatures = (function () {
 
 </script>
   <script>
-// P2P Online + Local Tab Multiplayer (PeerJS WebRTC + BroadcastChannel fallback)
+// Reliable Cross-Network Multiplayer (Zero-Dependency WSS MQTT 3.1.1 Multi-Broker Relay + BroadcastChannel)
+// Works seamlessly across PC <-> iPhone <-> Android <-> 5G/LTE <-> Wi-Fi <-> GitHub Pages HTTPS (zero NAT/WebRTC issues!)
 window.GameMultiplayer = (function () {
-  const ROOM_PREFIX = 'saegyesu3d-room-';
+  const TOPIC_PREFIX = 'saegyesu3d/v3/room/';
   const PROFILE_KEY = 'saegyesu3d_mp_profile_v1';
+  const BROKERS = [
+    { name: 'EMQX 글로벌', url: 'wss://broker.emqx.io:8084/mqtt' },
+    { name: 'HiveMQ 글로벌', url: 'wss://broker.hivemq.com:8884/mqtt' },
+    { name: 'Mosquitto', url: 'wss://test.mosquitto.org:8081/mqtt' }
+  ];
   const COLORS = [
     { name: '파랑', hex: '#3898ff', num: 0x3898ff },
     { name: '핑크', hex: '#ff5c8a', num: 0xff5c8a },
@@ -4771,6 +4776,9 @@ window.GameMultiplayer = (function () {
     { name: '보라', hex: '#b673ff', num: 0xb673ff },
     { name: '오렌지', hex: '#ff7a33', num: 0xff7a33 }
   ];
+
+  const enc = new TextEncoder();
+  const dec = new TextDecoder();
 
   const myId = 'p_' + Math.random().toString(36).slice(2, 9);
   let myName = '탐험가' + (10 + Math.floor(Math.random() * 89));
@@ -4787,15 +4795,102 @@ window.GameMultiplayer = (function () {
   let sceneRef = null;
   let mode = 'offline'; // 'offline' | 'connecting' | 'host' | 'guest'
   let roomCode = '';
-  let peer = null;
-  let hostConn = null;
-  let guestConns = {}; // connPeerId -> DataConnection
-  let bc = null; // Same-browser BroadcastChannel fallback
-  let remotePlayers = {}; // id -> { id, name, color, x, y, z, tx, ty, tz, rotY, trotY, speed, zone, tool, gun, hp, maxHp, level, lastSeen, model, nameSprite }
+  let brokerName = '';
+  let ws = null;
+  let wsReady = false;
+  let pingTimer = null;
+  let reconnectTimer = null;
+  let connectSession = 0;
+  let bc = null;
+  let remotePlayers = {};
   let chatLog = [];
   let sendTimer = 0;
   let onStatusCb = null;
 
+  // ==================== COMPACT NATIVE MQTT 3.1.1 OVER WEBSOCKET ====================
+  function mqttEncodeLen(len) {
+    const out = [];
+    do {
+      let d = len % 128;
+      len = Math.floor(len / 128);
+      if (len > 0) d |= 0x80;
+      out.push(d);
+    } while (len > 0);
+    return out;
+  }
+
+  function mqttEncodeStr(s) {
+    const b = enc.encode(s);
+    const out = new Uint8Array(2 + b.length);
+    out[0] = (b.length >> 8) & 0xff;
+    out[1] = b.length & 0xff;
+    out.set(b, 2);
+    return out;
+  }
+
+  function concatBytes(parts) {
+    let total = 0;
+    for (let i = 0; i < parts.length; i++) total += parts[i].length;
+    const res = new Uint8Array(total);
+    let off = 0;
+    for (let i = 0; i < parts.length; i++) { res.set(parts[i], off); off += parts[i].length; }
+    return res;
+  }
+
+  function mqttBuildConnect(clientId) {
+    const vh = new Uint8Array([0, 4, 77, 81, 84, 84, 4, 2, 0, 30]); // "MQTT" v3.1.1, CleanSession, KeepAlive 30s
+    const pl = mqttEncodeStr(clientId);
+    const rem = mqttEncodeLen(vh.length + pl.length);
+    return concatBytes([new Uint8Array([0x10, ...rem]), vh, pl]);
+  }
+
+  function mqttBuildSubscribe(topic, pktId) {
+    const vh = new Uint8Array([(pktId >> 8) & 0xff, pktId & 0xff]);
+    const tBytes = mqttEncodeStr(topic);
+    const qos = new Uint8Array([0]);
+    const rem = mqttEncodeLen(vh.length + tBytes.length + 1);
+    return concatBytes([new Uint8Array([0x82, ...rem]), vh, tBytes, qos]);
+  }
+
+  function mqttBuildPublish(topic, text) {
+    const tBytes = mqttEncodeStr(topic);
+    const pBytes = enc.encode(text);
+    const rem = mqttEncodeLen(tBytes.length + pBytes.length);
+    return concatBytes([new Uint8Array([0x30, ...rem]), tBytes, pBytes]);
+  }
+
+  function mqttParseFrames(buf, onConnack, onPublish) {
+    let off = 0;
+    while (off < buf.length) {
+      const header = buf[off++];
+      const pktType = header & 0xf0;
+      let mult = 1, remLen = 0, b = 0;
+      do {
+        if (off >= buf.length) return;
+        b = buf[off++];
+        remLen += (b & 0x7f) * mult;
+        mult *= 128;
+      } while ((b & 0x80) !== 0);
+      if (off + remLen > buf.length) return;
+      const start = off;
+      const end = off + remLen;
+      off = end;
+
+      if (pktType === 0x20 && remLen >= 2) {
+        onConnack(buf[start + 1]);
+      } else if (pktType === 0x30 && remLen >= 2) {
+        const tLen = (buf[start] << 8) | buf[start + 1];
+        let pStart = start + 2 + tLen;
+        if ((header & 0x06) !== 0) pStart += 2; // skip packetId if QoS > 0
+        if (pStart <= end) {
+          const payloadStr = dec.decode(buf.subarray(pStart, end));
+          onPublish(payloadStr);
+        }
+      }
+    }
+  }
+
+  // ==================== PROFILE & 3D REMOTE AVATARS ====================
   function saveProfile() {
     try { localStorage.setItem(PROFILE_KEY, JSON.stringify({ name: myName, color: myColor })); } catch (e) {}
   }
@@ -4822,7 +4917,7 @@ window.GameMultiplayer = (function () {
     const c = document.createElement('canvas');
     c.width = 256; c.height = 64;
     const ctx = c.getContext('2d');
-    ctx.fillStyle = 'rgba(10, 20, 38, 0.82)';
+    ctx.fillStyle = 'rgba(10, 20, 38, 0.84)';
     ctx.beginPath();
     if (ctx.roundRect) ctx.roundRect(12, 10, 232, 44, 22);
     else ctx.rect(12, 10, 232, 44);
@@ -4932,20 +5027,29 @@ window.GameMultiplayer = (function () {
     notifyUI();
   }
 
-  function handlePacket(pkt, fromConnId) {
-    if (!pkt || typeof pkt !== 'object' || pkt.id === myId) return;
-
-    // Host relays packets to all other connected guests
-    if (mode === 'host' && fromConnId) {
-      Object.entries(guestConns).forEach(([cid, c]) => {
-        if (cid !== fromConnId && c && c.open) {
-          try { c.send(pkt); } catch (e) {}
-        }
-      });
+  // Deduplicate packets if received via both WSS relay and same-browser BroadcastChannel
+  const recentMsgKeys = new Map();
+  function isDuplicate(pkt) {
+    if (!pkt || pkt.type === 'state' || !pkt.seq) return false;
+    const key = pkt.id + ':' + pkt.seq;
+    const now = Date.now();
+    if (recentMsgKeys.has(key)) return true;
+    recentMsgKeys.set(key, now);
+    if (recentMsgKeys.size > 60) {
+      for (const [k, ts] of recentMsgKeys) { if (now - ts > 8000) recentMsgKeys.delete(k); }
     }
+    return false;
+  }
+
+  function handlePacket(pkt) {
+    if (!pkt || typeof pkt !== 'object' || pkt.id === myId) return;
+    if (isDuplicate(pkt)) return;
 
     if (pkt.type === 'state') {
       ensureRemotePlayer(pkt);
+    } else if (pkt.type === 'hello') {
+      ensureRemotePlayer(pkt);
+      sendTimer = 1; // Immediately send our state back so the newcomer sees us right away!
     } else if (pkt.type === 'leave') {
       removeRemotePlayer(pkt.id, false);
     } else if (pkt.type === 'chat') {
@@ -4962,14 +5066,13 @@ window.GameMultiplayer = (function () {
     }
   }
 
+  let seqCounter = 1;
   function sendPacket(pkt) {
-    if (mode === 'offline') return;
-    if (mode === 'host') {
-      Object.values(guestConns).forEach(c => {
-        if (c && c.open) { try { c.send(pkt); } catch (e) {} }
-      });
-    } else if (mode === 'guest' && hostConn && hostConn.open) {
-      try { hostConn.send(pkt); } catch (e) {}
+    if (mode === 'offline' || !roomCode) return;
+    if (pkt.type !== 'state') pkt.seq = seqCounter++;
+    const json = JSON.stringify(pkt);
+    if (ws && wsReady && ws.readyState === 1) {
+      try { ws.send(mqttBuildPublish(TOPIC_PREFIX + roomCode, json)); } catch (e) {}
     }
     if (bc) {
       try { bc.postMessage(pkt); } catch (e) {}
@@ -4981,140 +5084,150 @@ window.GameMultiplayer = (function () {
     if (typeof BroadcastChannel !== 'undefined') {
       try {
         bc = new BroadcastChannel('saegyesu3d_room_' + code);
-        bc.onmessage = e => { handlePacket(e.data, null); };
+        bc.onmessage = e => { handlePacket(e.data); };
       } catch (e) {}
     }
   }
 
+  function closeSocketOnly() {
+    wsReady = false;
+    if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
+    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+    if (ws) {
+      try {
+        if (ws.readyState === 1) ws.send(new Uint8Array([0xe0, 0x00])); // MQTT DISCONNECT
+        ws.close();
+      } catch (e) {}
+      ws = null;
+    }
+  }
+
+  function connectBroker(code, targetRole, brokerIdx, sessionId) {
+    if (sessionId !== connectSession) return;
+    closeSocketOnly();
+    const b = BROKERS[brokerIdx % BROKERS.length];
+    brokerName = b.name;
+    let settled = false;
+
+    const failAndNext = () => {
+      if (settled || sessionId !== connectSession) return;
+      settled = true;
+      closeSocketOnly();
+      if (brokerIdx + 1 < BROKERS.length) {
+        connectBroker(code, targetRole, brokerIdx + 1, sessionId);
+      } else {
+        // Retry from broker 0 after 4s while keeping BroadcastChannel working!
+        mode = targetRole;
+        brokerName = '재연결 대기';
+        notifyUI();
+        reconnectTimer = setTimeout(() => connectBroker(code, targetRole, 0, sessionId), 4000);
+      }
+    };
+
+    const openTimeout = setTimeout(failAndNext, 4500);
+
+    try {
+      const sock = new WebSocket(b.url, 'mqtt');
+      sock.binaryType = 'arraybuffer';
+      ws = sock;
+
+      sock.onopen = () => {
+        if (sessionId !== connectSession) { try { sock.close(); } catch (e) {} return; }
+        const cid = 'sg3d_' + myId + '_' + Math.random().toString(36).slice(2, 6);
+        try { sock.send(mqttBuildConnect(cid)); } catch (e) { failAndNext(); }
+      };
+
+      sock.onmessage = ev => {
+        if (sessionId !== connectSession || !(ev.data instanceof ArrayBuffer)) return;
+        const bytes = new Uint8Array(ev.data);
+        mqttParseFrames(
+          bytes,
+          rc => {
+            if (rc === 0) {
+              clearTimeout(openTimeout);
+              settled = true;
+              wsReady = true;
+              mode = targetRole;
+              brokerName = b.name;
+              try { sock.send(mqttBuildSubscribe(TOPIC_PREFIX + code, 1)); } catch (e) {}
+              if (pingTimer) clearInterval(pingTimer);
+              pingTimer = setInterval(() => {
+                if (ws && ws.readyState === 1) { try { ws.send(new Uint8Array([0xc0, 0x00])); } catch (e) {} }
+              }, 18000);
+              const localSt = window.GameEngine ? window.GameEngine.getState() : null;
+              const p = localSt ? localSt.player : { x: 0, y: 6, z: -278, rotY: 0, hp: 120, maxHp: 120, level: 1 };
+              sendPacket({
+                type: 'hello', id: myId, name: myName, color: myColor,
+                x: p.x, y: p.y, z: p.z, rotY: p.rotY || 0, speed: 0, zone: 'outside',
+                tool: localSt ? localSt.activeTool : 'pickaxe', gun: localSt ? localSt.equippedGun : 'basic_gun',
+                hp: Math.ceil(p.hp), maxHp: p.maxHp, level: p.level
+              });
+              pushChat('시스템', `🟢 온라인 서버(${b.name}) 연결 완료! 방 번호 [${code}]`, '#7dffb3');
+              if (window.GameUI) window.GameUI.toast(`🌐 방 [${code}] 온라인 멀티플레이 연결 완료! 친구에게 번호를 알려주세요!`, 'gold');
+              notifyUI();
+            } else {
+              failAndNext();
+            }
+          },
+          payloadStr => {
+            try { handlePacket(JSON.parse(payloadStr)); } catch (e) {}
+          }
+        );
+      };
+
+      sock.onerror = () => { clearTimeout(openTimeout); failAndNext(); };
+      sock.onclose = () => {
+        clearTimeout(openTimeout);
+        if (sessionId !== connectSession) return;
+        if (!settled) {
+          failAndNext();
+        } else if (mode !== 'offline') {
+          wsReady = false;
+          brokerName = '재연결 중...';
+          notifyUI();
+          reconnectTimer = setTimeout(() => connectBroker(code, targetRole, (brokerIdx + 1) % BROKERS.length, sessionId), 2500);
+        }
+      };
+    } catch (e) {
+      clearTimeout(openTimeout);
+      failAndNext();
+    }
+  }
+
   function leaveRoom() {
+    connectSession++;
     if (mode !== 'offline') sendPacket({ type: 'leave', id: myId });
-    Object.values(guestConns).forEach(c => { try { c.close(); } catch (e) {} });
-    guestConns = {};
-    if (hostConn) { try { hostConn.close(); } catch (e) {} hostConn = null; }
-    if (peer) { try { peer.destroy(); } catch (e) {} peer = null; }
+    closeSocketOnly();
     if (bc) { try { bc.close(); } catch (e) {} bc = null; }
     clearRemotePlayers();
     mode = 'offline';
     roomCode = '';
+    brokerName = '';
     notifyUI();
   }
 
-  function createRoom(customCode) {
+  function enterRoom(code, targetRole) {
     leaveRoom();
-    const code = (customCode && /^\d{4}$/.test(customCode)) ? customCode : String(1000 + Math.floor(Math.random() * 9000));
     roomCode = code;
     mode = 'connecting';
     chatLog = [];
     setupBroadcastChannel(code);
     notifyUI();
+    connectBroker(code, targetRole, 0, connectSession);
+  }
 
-    if (typeof window.Peer === 'undefined') {
-      // Offline / CDN fallback still works across local tabs!
-      mode = 'host';
-      pushChat('시스템', `방 [${code}] 생성 완료! (같은 기기 탭 멀티 모드)`, '#ffe47a');
-      if (window.GameUI) window.GameUI.toast(`🌐 방 번호 [${code}] 생성! (인터넷 연결 시 다른 기기에서도 접속 가능)`, 'gold');
-      notifyUI();
-      return;
-    }
-
-    try {
-      peer = new window.Peer(ROOM_PREFIX + code, { debug: 0 });
-      peer.on('open', () => {
-        mode = 'host';
-        pushChat('시스템', `방 번호 [${code}] 열림! 친구에게 이 4자리 번호를 알려주세요!`, '#7dffb3');
-        if (window.GameUI) window.GameUI.toast(`🌐 멀티플레이 방 [${code}] 생성 완료! 친구에게 번호를 알려주세요!`, 'gold');
-        notifyUI();
-      });
-      peer.on('connection', conn => {
-        conn.on('open', () => {
-          guestConns[conn.peer] = conn;
-          // Send existing players immediately
-          Object.values(remotePlayers).forEach(rp => {
-            try {
-              conn.send({ type: 'state', id: rp.id, name: rp.name, color: rp.color, x: rp.tx, y: rp.ty, z: rp.tz, rotY: rp.trotY, speed: rp.speed, zone: rp.zone, tool: rp.tool, gun: rp.gun, hp: rp.hp, maxHp: rp.maxHp, level: rp.level });
-            } catch (e) {}
-          });
-          notifyUI();
-        });
-        conn.on('data', data => { handlePacket(data, conn.peer); });
-        conn.on('close', () => { delete guestConns[conn.peer]; notifyUI(); });
-        conn.on('error', () => { delete guestConns[conn.peer]; notifyUI(); });
-      });
-      peer.on('error', err => {
-        if (err && err.type === 'unavailable-id') {
-          createRoom(String(1000 + Math.floor(Math.random() * 9000)));
-        } else {
-          mode = 'host';
-          pushChat('시스템', `방 [${code}] 열림 (로컬/재연결 모드)`, '#ffe47a');
-          notifyUI();
-        }
-      });
-    } catch (e) {
-      mode = 'host';
-      notifyUI();
-    }
+  function createRoom(customCode) {
+    const code = (customCode && /^\d{4}$/.test(customCode)) ? customCode : String(1000 + Math.floor(Math.random() * 9000));
+    enterRoom(code, 'host');
   }
 
   function joinRoom(inputCode) {
     const code = String(inputCode || '').replace(/\D/g, '').slice(0, 4);
     if (code.length !== 4) {
-      if (window.GameUI) window.GameUI.toast('4자리 방 번호를 입력해 주세요! (예: 3742)', 'warn');
+      if (window.GameUI) window.GameUI.toast('4자리 방 번호를 입력해 주세요! (예: 0000 또는 3742)', 'warn');
       return;
     }
-    leaveRoom();
-    roomCode = code;
-    mode = 'connecting';
-    chatLog = [];
-    setupBroadcastChannel(code);
-    notifyUI();
-
-    if (typeof window.Peer === 'undefined') {
-      mode = 'guest';
-      pushChat('시스템', `방 [${code}]에 로컬 모드로 접속했어요!`, '#7dffb3');
-      if (window.GameUI) window.GameUI.toast(`🌐 방 [${code}] 입장 완료!`, 'gold');
-      notifyUI();
-      return;
-    }
-
-    try {
-      peer = new window.Peer({ debug: 0 });
-      peer.on('open', () => {
-        hostConn = peer.connect(ROOM_PREFIX + code, { reliable: false });
-        const timeout = setTimeout(() => {
-          if (mode === 'connecting') {
-            if (window.GameUI) window.GameUI.toast(`방 [${code}]을 찾지 못했어요. 방 번호를 확인해 주세요!`, 'warn');
-            leaveRoom();
-          }
-        }, 9000);
-        hostConn.on('open', () => {
-          clearTimeout(timeout);
-          mode = 'guest';
-          pushChat('시스템', `방 [${code}]에 입장했어요! 친구들과 함께 보스를 잡아 보자!`, '#7dffb3');
-          if (window.GameUI) window.GameUI.toast(`🌐 방 [${code}] 입장 성공! 친구와 함께 탐험하세요!`, 'gold');
-          notifyUI();
-        });
-        hostConn.on('data', data => { handlePacket(data, null); });
-        hostConn.on('close', () => {
-          if (mode === 'guest') {
-            if (window.GameUI) window.GameUI.toast('방장과의 연결이 끊어졌어요.', 'warn');
-            leaveRoom();
-          }
-        });
-        hostConn.on('error', () => {
-          clearTimeout(timeout);
-          if (window.GameUI) window.GameUI.toast(`방 [${code}] 연결 실패! 방 번호를 확인해 주세요.`, 'warn');
-          leaveRoom();
-        });
-      });
-      peer.on('error', () => {
-        if (mode === 'connecting') {
-          if (window.GameUI) window.GameUI.toast(`방 [${code}]에 연결할 수 없어요. 인터넷과 방 번호를 확인해 주세요!`, 'warn');
-          leaveRoom();
-        }
-      });
-    } catch (e) {
-      leaveRoom();
-    }
+    enterRoom(code, 'guest');
   }
 
   function sendChat(text) {
@@ -5137,9 +5250,9 @@ window.GameMultiplayer = (function () {
   function update(dt, totalTime, localState, activeZone) {
     if (mode === 'offline') return;
 
-    // Broadcast local player state at ~15Hz
+    // Broadcast local player state at ~12Hz (super smooth with lerp & broker-friendly!)
     sendTimer += dt;
-    if (sendTimer >= 0.066 && (mode === 'host' || mode === 'guest')) {
+    if (sendTimer >= 0.085 && (mode === 'host' || mode === 'guest')) {
       sendTimer = 0;
       const p = localState.player;
       sendPacket({
@@ -5159,7 +5272,7 @@ window.GameMultiplayer = (function () {
     const now = Date.now();
     const lerpK = Math.min(1, dt * 13);
     Object.values(remotePlayers).forEach(rp => {
-      if (now - rp.lastSeen > 10000) {
+      if (now - rp.lastSeen > 12000) {
         removeRemotePlayer(rp.id, false);
         return;
       }
@@ -5176,7 +5289,7 @@ window.GameMultiplayer = (function () {
         rp.model.group.position.set(rp.x, rp.y, rp.z);
         rp.model.group.rotation.y = rp.rotY;
         const gDef = window.GameData.GUNS[rp.gun] || window.GameData.GUNS.basic_gun;
-        rp.model.animate(totalTime, rp.speed, 0, false, false, false, rp.tool, gDef, 0, false, 0);
+        rp.model.animate(totalTime, rp.speed, 0, false, false, false, rp.tool, gDef, 0, false, 0, false);
       }
     });
   }
@@ -5187,7 +5300,7 @@ window.GameMultiplayer = (function () {
 
   function getStatus() {
     return {
-      mode, roomCode, myId, myName, myColor,
+      mode, roomCode, brokerName, online: wsReady, myId, myName, myColor,
       players: Object.values(remotePlayers),
       chatLog: chatLog.slice(-14)
     };
@@ -9051,7 +9164,9 @@ window.GameUI = (function () {
     if (mp.mode !== 'offline') {
       if (el('mp-room-code-big')) el('mp-room-code-big').textContent = mp.roomCode || '----';
       if (el('mp-role-label')) {
-        el('mp-role-label').textContent = mp.mode === 'connecting' ? '⏳ 방에 연결하는 중...' : (mp.mode === 'host' ? '👑 내가 방장! 친구에게 4자리 번호를 알려주세요' : '🌐 친구 방에 입장 완료!');
+        el('mp-role-label').textContent = mp.mode === 'connecting'
+          ? `⏳ 온라인 서버 연결 중... (${mp.brokerName || '서버'})`
+          : (mp.online ? `🟢 온라인 서버 연결 완료! (${mp.brokerName})` : `🟡 ${mp.brokerName || '로컬/재연결 중'} — 같은 번호면 바로 만나요!`);
       }
       if (el('mp-player-count')) el('mp-player-count').textContent = totalPlayers;
 
@@ -9177,6 +9292,13 @@ window.GameUI = (function () {
     if (el('mp-name-input')) {
       el('mp-name-input').addEventListener('change', e => {
         if (window.GameMultiplayer) window.GameMultiplayer.setProfile(e.target.value, null);
+      });
+    }
+    if (el('btn-mp-public')) {
+      el('btn-mp-public').addEventListener('click', () => {
+        if (!window.GameMultiplayer) return;
+        if (el('mp-name-input')) window.GameMultiplayer.setProfile(el('mp-name-input').value, null);
+        window.GameMultiplayer.joinRoom('0000');
       });
     }
     if (el('btn-mp-create')) {
