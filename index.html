@@ -2254,7 +2254,7 @@ window.GameData = {
     { level: 2, name: '구리·철 확장 보관장치', icon: '⚙️', capacity: 12, yieldMult: 1.3, cost: { stone: 6, copper: 5, iron: 4 }, desc: '최대 12마리까지 보관! 광부의 천국 자동 채굴량 1.3배!' },
     { level: 3, name: '황금 코어 보관장치', icon: '🪙', capacity: 20, yieldMult: 1.7, cost: { gold: 6, iron: 6, copper: 4 }, desc: '최대 20마리까지 보관! 광부의 천국 자동 채굴량 1.7배!' },
     { level: 4, name: '다이아몬드 대형 보관장치', icon: '💎', capacity: 32, yieldMult: 2.2, cost: { gold: 10, diamond: 4, iron: 8 }, desc: '최대 32마리까지 보관! 광부의 천국 자동 채굴량 2.2배!' },
-    { level: 5, name: '세계수 전설 보관장치', icon: '👑', capacity: 50, yieldMult: 3.0, cost: { gold: 15, diamond: 8, radium: 5 }, desc: '최대 50마리까지 보관! 광부의 천국 자동 채굴량 3배!' }
+    { level: 5, name: '세계수 전설 보관장치', icon: '👑', capacity: Infinity, yieldMult: 3.0, cost: { gold: 15, diamond: 8, radium: 5 }, desc: '괴물을 무한대(∞)로 보관 가능! 광부의 천국 자동 채굴량 3배!' }
   ],
 
   ORES: {
@@ -4805,6 +4805,10 @@ window.GameMultiplayer = (function () {
   let remotePlayers = {};
   let chatLog = [];
   let sendTimer = 0;
+  let buddySyncTimer = 0;
+  let buildSyncTimer = 0;
+  let lastBuddySentCount = 0;
+  let lastBuildSentCount = 0;
   let onStatusCb = null;
 
   // ==================== COMPACT NATIVE MQTT 3.1.1 OVER WEBSOCKET ====================
@@ -4957,6 +4961,96 @@ window.GameMultiplayer = (function () {
     });
   }
 
+  function makeBuddyTagSprite(ownerName, monName, hexColor, speciesScale) {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 48;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = 'rgba(10, 20, 38, 0.78)';
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(10, 6, 236, 36, 18);
+    else ctx.rect(10, 6, 236, 36);
+    ctx.fill();
+    ctx.strokeStyle = hexColor || '#5ce8ff';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    ctx.fillStyle = hexColor || '#5ce8ff';
+    ctx.font = 'bold 17px "Malgun Gothic", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const label = `${(ownerName || '친구').slice(0, 6)}의 ${(monName || '괴물').slice(0, 8)}`;
+    ctx.fillText(label, 128, 25);
+
+    const tex = new THREE.CanvasTexture(c);
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+    const sp = new THREE.Sprite(mat);
+    const inv = 1 / Math.max(0.65, speciesScale || 1);
+    sp.scale.set(3.8 * inv, 0.72 * inv, 1);
+    sp.position.y = 3.1 * inv + 1.0;
+    return sp;
+  }
+
+  function clearRemoteBuddiesForPlayer(rp) {
+    if (!rp || !rp.buddies) return;
+    Object.values(rp.buddies).forEach(rb => {
+      if (sceneRef && rb.model && rb.model.group) sceneRef.remove(rb.model.group);
+    });
+    rp.buddies = {};
+  }
+
+  function syncRemoteBuddies(pkt) {
+    const rp = ensureRemotePlayer(pkt);
+    if (!rp) return;
+    if (!rp.buddies) rp.buddies = {};
+    const list = Array.isArray(pkt.list) ? pkt.list : [];
+    const seen = new Set();
+
+    for (let i = 0; i < list.length; i++) {
+      const it = list[i];
+      if (!it || !it.u || !it.s) continue;
+      const def = window.GameData && window.GameData.SPECIES && window.GameData.SPECIES[it.s];
+      if (!def) continue;
+      seen.add(it.u);
+
+      let rb = rp.buddies[it.u];
+      if (!rb || rb.speciesId !== it.s) {
+        if (rb && sceneRef && rb.model && rb.model.group) sceneRef.remove(rb.model.group);
+        const model = window.GameCreatures.createCreatureMesh(def, true);
+        if (model.buddyRing && model.buddyRing.material && model.buddyRing.material.color) {
+          model.buddyRing.material.color.set(rp.color || '#5ce8ff');
+        }
+        const tag = makeBuddyTagSprite(rp.name, def.name, rp.color, def.scale || 1);
+        model.group.add(tag);
+        model.group.position.set(it.x || 0, it.y || 0, it.z || 0);
+        model.group.rotation.y = it.r || 0;
+        if (sceneRef) sceneRef.add(model.group);
+        rb = {
+          uid: it.u, speciesId: it.s, def, model, tag,
+          x: it.x || 0, y: it.y || 0, z: it.z || 0,
+          tx: it.x || 0, ty: it.y || 0, tz: it.z || 0,
+          rotY: it.r || 0, trotY: it.r || 0,
+          speed: it.sp || 0, working: !!it.w,
+          zone: it.zId || 'outside'
+        };
+        rp.buddies[it.u] = rb;
+      } else {
+        rb.tx = it.x; rb.ty = it.y; rb.tz = it.z;
+        rb.trotY = it.r || 0;
+        rb.speed = it.sp || 0;
+        rb.working = !!it.w;
+        rb.zone = it.zId || 'outside';
+      }
+    }
+
+    Object.keys(rp.buddies).forEach(uid => {
+      if (!seen.has(uid)) {
+        const rb = rp.buddies[uid];
+        if (sceneRef && rb.model && rb.model.group) sceneRef.remove(rb.model.group);
+        delete rp.buddies[uid];
+      }
+    });
+  }
+
   function ensureRemotePlayer(pkt) {
     let rp = remotePlayers[pkt.id];
     if (!rp) {
@@ -4976,7 +5070,7 @@ window.GameMultiplayer = (function () {
         speed: 0, zone: pkt.zone || 'outside',
         tool: pkt.tool || 'pickaxe', gun: pkt.gun || 'basic_gun',
         hp: pkt.hp || 120, maxHp: pkt.maxHp || 120, level: pkt.level || 1,
-        lastSeen: Date.now(), model, nameSprite: sp
+        lastSeen: Date.now(), model, nameSprite: sp, buddies: {}
       };
       remotePlayers[pkt.id] = rp;
       if (window.GameUI) window.GameUI.toast(`🌐 ${rp.name}님이 월드에 들어왔어요!`, 'gold');
@@ -4991,15 +5085,15 @@ window.GameMultiplayer = (function () {
         rp.model.group.add(rp.nameSprite);
         tintPlayerModel(rp.model, rp.color);
       }
-      rp.tx = pkt.x; rp.ty = pkt.y; rp.tz = pkt.z;
-      rp.trotY = pkt.rotY || 0;
-      rp.speed = pkt.speed || 0;
-      rp.zone = pkt.zone || 'outside';
-      rp.tool = pkt.tool || 'pickaxe';
-      rp.gun = pkt.gun || 'basic_gun';
-      rp.hp = pkt.hp || rp.hp;
-      rp.maxHp = pkt.maxHp || rp.maxHp;
-      rp.level = pkt.level || rp.level;
+      if (typeof pkt.x === 'number') { rp.tx = pkt.x; rp.ty = pkt.y; rp.tz = pkt.z; }
+      if (typeof pkt.rotY === 'number') rp.trotY = pkt.rotY;
+      if (typeof pkt.speed === 'number') rp.speed = pkt.speed;
+      if (pkt.zone) rp.zone = pkt.zone;
+      if (pkt.tool) rp.tool = pkt.tool;
+      if (pkt.gun) rp.gun = pkt.gun;
+      if (pkt.hp) rp.hp = pkt.hp;
+      if (pkt.maxHp) rp.maxHp = pkt.maxHp;
+      if (pkt.level) rp.level = pkt.level;
       rp.lastSeen = Date.now();
     }
     return rp;
@@ -5008,6 +5102,10 @@ window.GameMultiplayer = (function () {
   function removeRemotePlayer(id, silent) {
     const rp = remotePlayers[id];
     if (!rp) return;
+    clearRemoteBuddiesForPlayer(rp);
+    if (window.GameEngine && window.GameEngine.clearRemoteBuildings) {
+      window.GameEngine.clearRemoteBuildings(id);
+    }
     if (sceneRef && rp.model && rp.model.group) sceneRef.remove(rp.model.group);
     delete remotePlayers[id];
     if (!silent) {
@@ -5019,6 +5117,9 @@ window.GameMultiplayer = (function () {
 
   function clearRemotePlayers() {
     Object.keys(remotePlayers).forEach(id => removeRemotePlayer(id, true));
+    if (window.GameEngine && window.GameEngine.clearRemoteBuildings) {
+      window.GameEngine.clearRemoteBuildings(null);
+    }
   }
 
   function pushChat(sender, text, color) {
@@ -5030,7 +5131,7 @@ window.GameMultiplayer = (function () {
   // Deduplicate packets if received via both WSS relay and same-browser BroadcastChannel
   const recentMsgKeys = new Map();
   function isDuplicate(pkt) {
-    if (!pkt || pkt.type === 'state' || !pkt.seq) return false;
+    if (!pkt || pkt.type === 'state' || pkt.type === 'buddies' || !pkt.seq) return false;
     const key = pkt.id + ':' + pkt.seq;
     const now = Date.now();
     if (recentMsgKeys.has(key)) return true;
@@ -5049,7 +5150,9 @@ window.GameMultiplayer = (function () {
       ensureRemotePlayer(pkt);
     } else if (pkt.type === 'hello') {
       ensureRemotePlayer(pkt);
-      sendTimer = 1; // Immediately send our state back so the newcomer sees us right away!
+      sendTimer = 1; // Immediately send our state, buddies, and buildings to the newcomer!
+      buddySyncTimer = 1;
+      broadcastAllBuildings(true);
     } else if (pkt.type === 'leave') {
       removeRemotePlayer(pkt.id, false);
     } else if (pkt.type === 'chat') {
@@ -5061,15 +5164,25 @@ window.GameMultiplayer = (function () {
       }
     } else if (pkt.type === 'build') {
       if (window.GameEngine && window.GameEngine.applyRemoteBuild) {
-        window.GameEngine.applyRemoteBuild(pkt.bType, pkt.x, pkt.y, pkt.z, pkt.rotY, pkt.name);
+        window.GameEngine.applyRemoteBuild(pkt.id, pkt.bid, pkt.bType, pkt.x, pkt.y, pkt.z, pkt.rotY, pkt.name);
       }
+    } else if (pkt.type === 'build_remove') {
+      if (window.GameEngine && window.GameEngine.applyRemoteBuildRemove) {
+        window.GameEngine.applyRemoteBuildRemove(pkt.id, pkt.bid);
+      }
+    } else if (pkt.type === 'build_sync') {
+      if (window.GameEngine && window.GameEngine.syncRemoteBuildings) {
+        window.GameEngine.syncRemoteBuildings(pkt.id, pkt.name, pkt.list);
+      }
+    } else if (pkt.type === 'buddies') {
+      syncRemoteBuddies(pkt);
     }
   }
 
   let seqCounter = 1;
   function sendPacket(pkt) {
     if (mode === 'offline' || !roomCode) return;
-    if (pkt.type !== 'state') pkt.seq = seqCounter++;
+    if (pkt.type !== 'state' && pkt.type !== 'buddies') pkt.seq = seqCounter++;
     const json = JSON.stringify(pkt);
     if (ws && wsReady && ws.readyState === 1) {
       try { ws.send(mqttBuildPublish(TOPIC_PREFIX + roomCode, json)); } catch (e) {}
@@ -5077,6 +5190,44 @@ window.GameMultiplayer = (function () {
     if (bc) {
       try { bc.postMessage(pkt); } catch (e) {}
     }
+  }
+
+  function broadcastAllBuildings(force) {
+    if (mode === 'offline' || mode === 'connecting') return;
+    if (!window.GameEngine || !window.GameEngine.getOwnBuildings) return;
+    const list = window.GameEngine.getOwnBuildings();
+    if (!force && list.length === 0 && lastBuildSentCount === 0) return;
+    lastBuildSentCount = list.length;
+    sendPacket({ type: 'build_sync', id: myId, name: myName, color: myColor, list });
+  }
+
+  function broadcastOwnBuddies(localState, force) {
+    if (mode === 'offline' || mode === 'connecting' || !localState) return;
+    const all = localState.allBuddies || [];
+    if (!force && all.length === 0 && lastBuddySentCount === 0) return;
+    const ordered = all.filter(b => b.inParty).concat(all.filter(b => !b.inParty)).slice(0, 32);
+    const getZ = window.GameEngine && window.GameEngine.getZoneForY;
+    const list = [];
+    for (let i = 0; i < ordered.length; i++) {
+      const b = ordered[i];
+      if (!b || !b.entity) continue;
+      const e = b.entity;
+      const zId = getZ ? getZ(e.y) : 'outside';
+      const item = {
+        u: b.uid,
+        s: b.speciesId,
+        x: Math.round(e.x * 10) / 10,
+        y: Math.round(e.y * 10) / 10,
+        z: Math.round(e.z * 10) / 10,
+        r: Math.round((e.rotY || 0) * 100) / 100,
+        sp: Math.round((e.speed || 0) * 10) / 10,
+        w: e.isWorking ? 1 : 0
+      };
+      if (zId !== 'outside') item.zId = zId;
+      list.push(item);
+    }
+    lastBuddySentCount = list.length;
+    sendPacket({ type: 'buddies', id: myId, name: myName, color: myColor, list });
   }
 
   function setupBroadcastChannel(code) {
@@ -5162,6 +5313,11 @@ window.GameMultiplayer = (function () {
                 tool: localSt ? localSt.activeTool : 'pickaxe', gun: localSt ? localSt.equippedGun : 'basic_gun',
                 hp: Math.ceil(p.hp), maxHp: p.maxHp, level: p.level
               });
+              setTimeout(() => {
+                if (sessionId !== connectSession || mode === 'offline') return;
+                broadcastAllBuildings(true);
+                if (window.GameEngine) broadcastOwnBuddies(window.GameEngine.getState(), true);
+              }, 350);
               pushChat('시스템', `🟢 온라인 서버(${b.name}) 연결 완료! 방 번호 [${code}]`, '#7dffb3');
               if (window.GameUI) window.GameUI.toast(`🌐 방 [${code}] 온라인 멀티플레이 연결 완료! 친구에게 번호를 알려주세요!`, 'gold');
               notifyUI();
@@ -5242,9 +5398,14 @@ window.GameMultiplayer = (function () {
     sendPacket({ type: 'dmg', id: myId, name: myName, speciesId, x, z, amount });
   }
 
-  function broadcastBuild(bType, x, y, z, rotY) {
+  function broadcastBuild(bid, bType, x, y, z, rotY) {
     if (mode === 'offline' || mode === 'connecting') return;
-    sendPacket({ type: 'build', id: myId, name: myName, bType, x, y, z, rotY });
+    sendPacket({ type: 'build', id: myId, name: myName, bid, bType, x, y, z, rotY });
+  }
+
+  function broadcastBuildRemove(bid) {
+    if (mode === 'offline' || mode === 'connecting') return;
+    sendPacket({ type: 'build_remove', id: myId, bid });
   }
 
   function update(dt, totalTime, localState, activeZone) {
@@ -5269,8 +5430,23 @@ window.GameMultiplayer = (function () {
       });
     }
 
+    // Broadcast buddy monsters at ~4.5Hz (party + stored monsters)
+    buddySyncTimer += dt;
+    if (buddySyncTimer >= 0.22 && (mode === 'host' || mode === 'guest')) {
+      buddySyncTimer = 0;
+      broadcastOwnBuddies(localState, false);
+    }
+
+    // Periodic buildings sync heartbeat (every 5s) so late joiners / reconnecting phones always see every building
+    buildSyncTimer += dt;
+    if (buildSyncTimer >= 5.0 && (mode === 'host' || mode === 'guest')) {
+      buildSyncTimer = 0;
+      broadcastAllBuildings(false);
+    }
+
     const now = Date.now();
     const lerpK = Math.min(1, dt * 13);
+    const buddyLerpK = Math.min(1, dt * 10);
     Object.values(remotePlayers).forEach(rp => {
       if (now - rp.lastSeen > 12000) {
         removeRemotePlayer(rp.id, false);
@@ -5291,6 +5467,25 @@ window.GameMultiplayer = (function () {
         const gDef = window.GameData.GUNS[rp.gun] || window.GameData.GUNS.basic_gun;
         rp.model.animate(totalTime, rp.speed, 0, false, false, false, rp.tool, gDef, 0, false, 0, false);
       }
+
+      if (rp.buddies) {
+        Object.values(rp.buddies).forEach(rb => {
+          rb.x += (rb.tx - rb.x) * buddyLerpK;
+          rb.y += (rb.ty - rb.y) * buddyLerpK;
+          rb.z += (rb.tz - rb.z) * buddyLerpK;
+          let bdRot = rb.trotY - rb.rotY;
+          while (bdRot > Math.PI) bdRot -= Math.PI * 2;
+          while (bdRot < -Math.PI) bdRot += Math.PI * 2;
+          rb.rotY += bdRot * buddyLerpK;
+
+          rb.model.group.visible = (rb.zone === activeZone);
+          if (rb.model.group.visible) {
+            rb.model.group.position.set(rb.x, rb.y, rb.z);
+            rb.model.group.rotation.y = rb.rotY;
+            if (rb.model.animate) rb.model.animate(dt, totalTime, rb.speed, rb.working);
+          }
+        });
+      }
     });
   }
 
@@ -5308,7 +5503,7 @@ window.GameMultiplayer = (function () {
 
   return {
     COLORS, init, setProfile, createRoom, joinRoom, leaveRoom,
-    sendChat, broadcastDamage, broadcastBuild, update, getRemotePlayers, getStatus
+    sendChat, broadcastDamage, broadcastBuild, broadcastBuildRemove, update, getRemotePlayers, getStatus
   };
 })();
 
@@ -5527,6 +5722,7 @@ window.GameEngine = (function () {
     return tiers[idx] || { level: 1, name: '기본 괴물 보관장치', icon: '📦', capacity: 6, yieldMult: 1.0, cost: null };
   }
   function getStorageCapacity() { return getStorageTier().capacity; }
+  function fmtCap(c) { return c === Infinity ? '∞' : c; }
   function getStoredCount() { return state.allBuddies.filter(b => !b.inParty).length; }
 
   function syncStorageVisuals() {
@@ -5898,9 +6094,9 @@ window.GameEngine = (function () {
       const newBuddy = createBuddyRecord(entry.speciesId, { x: p.x + 2, y: p.y, z: p.z + 2 });
       const bonusTxt = (entry.bonusGold ? ` 🪙금+${entry.bonusGold}` : '') + (entry.bonusDiamond ? ` 💎다이아+${entry.bonusDiamond}` : '');
       if (!newBuddy) {
-        window.GameUI.toast(`🎣 [${def.rarity}] ${def.emoji} ${def.name}을(를) 낚았지만 보관장치(${getStoredCount()}/${getStorageCapacity()})가 가득 찼어! 업그레이드해 줘!${bonusTxt}`, 'warn');
+        window.GameUI.toast(`🎣 [${def.rarity}] ${def.emoji} ${def.name}을(를) 낚았지만 보관장치(${getStoredCount()}/${fmtCap(getStorageCapacity())})가 가득 찼어! 업그레이드해 줘!${bonusTxt}`, 'warn');
       } else {
-        const where = newBuddy.inParty ? '파티로 합류했어!' : `광부의 천국 보관장치로 보냈어! (${getStoredCount()}/${getStorageCapacity()})`;
+        const where = newBuddy.inParty ? '파티로 합류했어!' : `광부의 천국 보관장치로 보냈어! (${getStoredCount()}/${fmtCap(getStorageCapacity())})`;
         window.GameUI.toast(`🎣✨ [${def.rarity}] ${def.emoji} ${def.name} 바다 낚시 성공!! ${where}${bonusTxt}`, 'gold');
         floatTextAt3D(p.x, p.y + 3.8, p.z, `🎣 [${def.rarity}] ${def.emoji} ${def.name} 획득!!`, def.rarity === '전설' ? '#ffdf4d' : '#7ef5ff');
       }
@@ -6126,8 +6322,9 @@ window.GameEngine = (function () {
     mesh.position.set(pos.x, pos.y, pos.z);
     mesh.rotation.y = state.buildRotY;
     scene.add(mesh);
-    state.placedBuildings.push({ id: 'bld_' + Date.now().toString(36), type: def.id, x: pos.x, y: pos.y, z: pos.z, rotY: state.buildRotY, mesh });
-    if (window.GameMultiplayer) window.GameMultiplayer.broadcastBuild(def.id, pos.x, pos.y, pos.z, state.buildRotY);
+    const bid = 'bld_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5);
+    state.placedBuildings.push({ id: bid, type: def.id, x: pos.x, y: pos.y, z: pos.z, rotY: state.buildRotY, mesh });
+    if (window.GameMultiplayer) window.GameMultiplayer.broadcastBuild(bid, def.id, pos.x, pos.y, pos.z, state.buildRotY);
     window.GameAudio.buildPlace();
     spawnBurst(pos.x, pos.y + 2, pos.z, 0xffe46b, 16, 8);
     window.GameUI.toast(`🏠 ${def.icon} ${def.name} 건축 완료!`, 'gold');
@@ -6144,17 +6341,91 @@ window.GameEngine = (function () {
     if (best) damageWildMonster(best, amount, false, true);
   }
 
-  function applyRemoteBuild(bType, x, y, z, rotY, fromName) {
+  function getOwnBuildings() {
+    return state.placedBuildings
+      .filter(b => !b.isRemote)
+      .slice(0, 80)
+      .map(b => ({
+        bid: b.id,
+        t: b.type,
+        x: Math.round(b.x * 100) / 100,
+        y: Math.round(b.y * 100) / 100,
+        z: Math.round(b.z * 100) / 100,
+        r: Math.round((b.rotY || 0) * 100) / 100
+      }));
+  }
+
+  function spawnRemoteBuildingEntry(ownerId, bid, bType, x, y, z, rotY, fromName) {
     const def = window.GameData.BUILDINGS.find(d => d.id === bType);
-    if (!def) return;
+    if (!def) return null;
+    const exists = state.placedBuildings.find(b => b.isRemote && b.remoteOwnerId === ownerId && b.remoteBid === bid);
+    if (exists) return null;
     const mesh = createBuildingMesh(bType, false);
     mesh.position.set(x, y, z);
     mesh.rotation.y = rotY || 0;
     mesh.visible = (getZoneForY(y) === activeZone);
     scene.add(mesh);
-    state.placedBuildings.push({ id: 'rbld_' + Date.now().toString(36), type: bType, x, y, z, rotY: rotY || 0, mesh });
+    const rec = {
+      id: 'rbld_' + ownerId + '_' + bid,
+      isRemote: true,
+      remoteOwnerId: ownerId,
+      remoteBid: bid,
+      ownerName: fromName || '친구',
+      type: bType, x, y, z, rotY: rotY || 0, mesh
+    };
+    state.placedBuildings.push(rec);
+    return { rec, def };
+  }
+
+  function applyRemoteBuild(ownerId, bid, bType, x, y, z, rotY, fromName) {
+    const created = spawnRemoteBuildingEntry(ownerId || 'peer', bid || ('r_' + Date.now().toString(36)), bType, x, y, z, rotY, fromName);
+    if (!created) return;
     spawnBurst(x, y + 2, z, 0x6bffc8, 12, 7);
-    if (window.GameUI) window.GameUI.toast(`🏠 ${fromName || '친구'}님이 ${def.icon}${def.name}을(를) 지었어요!`, 'success');
+    if (window.GameUI) window.GameUI.toast(`🏠 ${fromName || '친구'}님이 ${created.def.icon}${created.def.name}을(를) 지었어요!`, 'success');
+  }
+
+  function applyRemoteBuildRemove(ownerId, bid) {
+    for (let i = state.placedBuildings.length - 1; i >= 0; i--) {
+      const b = state.placedBuildings[i];
+      if (b.isRemote && b.remoteOwnerId === ownerId && b.remoteBid === bid) {
+        if (b.mesh) scene.remove(b.mesh);
+        state.placedBuildings.splice(i, 1);
+      }
+    }
+  }
+
+  function syncRemoteBuildings(ownerId, fromName, list) {
+    if (!ownerId || !Array.isArray(list)) return;
+    const validBids = new Set();
+    for (let i = 0; i < list.length; i++) {
+      if (list[i] && list[i].bid) validBids.add(list[i].bid);
+    }
+    for (let i = state.placedBuildings.length - 1; i >= 0; i--) {
+      const b = state.placedBuildings[i];
+      if (b.isRemote && b.remoteOwnerId === ownerId && !validBids.has(b.remoteBid)) {
+        if (b.mesh) scene.remove(b.mesh);
+        state.placedBuildings.splice(i, 1);
+      }
+    }
+    let added = 0;
+    for (let i = 0; i < list.length; i++) {
+      const it = list[i];
+      if (!it || !it.bid || !it.t) continue;
+      if (spawnRemoteBuildingEntry(ownerId, it.bid, it.t, it.x, it.y, it.z, it.r, fromName)) added++;
+    }
+    if (added > 0 && window.GameUI) {
+      window.GameUI.toast(`🏘️ ${fromName || '친구'}님의 건축물 ${added}채가 월드에 나타났어요!`, 'success');
+    }
+  }
+
+  function clearRemoteBuildings(ownerId) {
+    for (let i = state.placedBuildings.length - 1; i >= 0; i--) {
+      const b = state.placedBuildings[i];
+      if (b.isRemote && (!ownerId || b.remoteOwnerId === ownerId)) {
+        if (b.mesh) scene.remove(b.mesh);
+        state.placedBuildings.splice(i, 1);
+      }
+    }
   }
 
   function teleportToFriend(peerId) {
@@ -6175,6 +6446,7 @@ window.GameEngine = (function () {
     const pos = getBuildPlacementPos();
     let bestIdx = -1, bestD = 9;
     state.placedBuildings.forEach((b, idx) => {
+      if (b.isRemote) return;
       const d = Math.hypot(b.x - pos.x, b.z - pos.z);
       if (d < bestD) { bestD = d; bestIdx = idx; }
     });
@@ -6184,6 +6456,9 @@ window.GameEngine = (function () {
     if (def) for (const [k, amt] of Object.entries(def.cost)) state.resources[k] = (state.resources[k] || 0) + amt;
     scene.remove(b.mesh);
     state.placedBuildings.splice(bestIdx, 1);
+    if (window.GameMultiplayer && window.GameMultiplayer.broadcastBuildRemove) {
+      window.GameMultiplayer.broadcastBuildRemove(b.id);
+    }
     window.GameAudio.buildRemove();
     spawnBurst(b.x, b.y + 1.5, b.z, 0xffaa55, 12, 6);
     window.GameUI.toast(`🧱 ${def ? def.name : '건축물'} 철거 완료 (재료 100% 반환)`, 'success');
@@ -6390,7 +6665,7 @@ window.GameEngine = (function () {
                 const newBuddy = createBuddyRecord(mon.speciesId, { x: mon.x, y: mon.y, z: mon.z });
                 if (!newBuddy) {
                   state.spheres[p.sphereType]++;
-                  window.GameUI.toast(`⚠️ 괴물 보관장치(${getStoredCount()}/${getStorageCapacity()})와 파티(4/4)가 가득 찼어! 📦 보관장치를 업그레이드해 줘!`, 'warn');
+                  window.GameUI.toast(`⚠️ 괴물 보관장치(${getStoredCount()}/${fmtCap(getStorageCapacity())})와 파티(4/4)가 가득 찼어! 📦 보관장치를 업그레이드해 줘!`, 'warn');
                   mon.capturing = false; mon.model.group.visible = true;
                   scene.remove(p.mesh); state.projectiles.splice(i, 1);
                   continue;
@@ -6398,7 +6673,7 @@ window.GameEngine = (function () {
                 gainXp(mon.def.isBoss ? 150 : 45);
                 const where = newBuddy.inParty
                   ? '보관장치가 가득 차서 파티에 합류했어! (보관장치 업그레이드 가능!)'
-                  : `광부의 천국 괴물 보관장치로 보냈어! (${getStoredCount()}/${getStorageCapacity()})`;
+                  : `광부의 천국 괴물 보관장치로 보냈어! (${getStoredCount()}/${fmtCap(getStorageCapacity())})`;
                 window.GameUI.toast(`🎉 ${mon.def.emoji} ${mon.def.name} 포획 성공! ${where}${mon.def.isBoss ? ' (60초 뒤 보스 재등장!)' : ''}`, 'success');
                 floatTextAt3D(mon.x, mon.y + 3.4, mon.z, `✨ 포획 성공! 광부의 천국으로 이동!`, '#7dffb3');
                 mon.capturing = false; mon.respawnTimer = mon.def.isBoss ? 60 : 35;
@@ -7155,7 +7430,7 @@ window.GameEngine = (function () {
     let nearCampfire = false, drillCount = 0, farmCount = 0, pitCount = 0;
     for (const b of state.placedBuildings) {
       if (b.type === 'campfire' && Math.hypot(b.x - p.x, b.z - p.z) < 12) nearCampfire = true;
-      if (b.type === 'gold_drill') { drillCount++; if (b.mesh && b.mesh.children[2]) b.mesh.children[2].rotation.y += dt * 3; }
+      if (b.type === 'gold_drill') { if (!b.isRemote) drillCount++; if (b.mesh && b.mesh.children[2]) b.mesh.children[2].rotation.y += dt * 3; }
       if (b.type === 'gold_mansion' && b.mesh && b.mesh.userData) {
         if (b.mesh.userData.mansionCrown) {
           b.mesh.userData.mansionCrown.rotation.y += dt * 1.8;
@@ -7182,8 +7457,8 @@ window.GameEngine = (function () {
           }
         }
       }
-      if (b.type === 'berry_farm') farmCount++;
-      if (b.type === 'stone_pit') pitCount++;
+      if (b.type === 'berry_farm' && !b.isRemote) farmCount++;
+      if (b.type === 'stone_pit' && !b.isRemote) pitCount++;
     }
     if (nearCampfire && p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + 10 * dt);
     if (drillCount > 0) {
@@ -7633,7 +7908,7 @@ window.GameEngine = (function () {
     if (rec.inParty) {
       const cap = getStorageCapacity();
       if (getStoredCount() >= cap) {
-        window.GameUI.toast(`📦 괴물 보관장치가 가득 찼어! (${getStoredCount()}/${cap}) 보관장치를 업그레이드해 줘!`, 'warn');
+        window.GameUI.toast(`📦 괴물 보관장치가 가득 찼어! (${getStoredCount()}/${fmtCap(cap)}) 보관장치를 업그레이드해 줘!`, 'warn');
         return false;
       }
       if (state.ridingBuddyUid === rec.uid) state.ridingBuddyUid = null;
@@ -7647,7 +7922,7 @@ window.GameEngine = (function () {
         rec.entity.y = window.GameWorld.getBaseTerrainHeight(rec.entity.x, rec.entity.z);
         rec.entity.model.group.position.set(rec.entity.x, rec.entity.y, rec.entity.z);
       }
-      window.GameUI.toast(`📦 ${rec.name}을(를) 광부의 천국 보관장치에 넣었어! (${getStoredCount()}/${cap})`, 'gold');
+      window.GameUI.toast(`📦 ${rec.name}을(를) 광부의 천국 보관장치에 넣었어! (${getStoredCount()}/${fmtCap(cap)})`, 'gold');
     } else {
       if (state.allBuddies.filter(b => b.inParty).length >= 4) { window.GameUI.toast('따라다니는 동료는 최대 4마리까지야! 다른 동료를 보관장치에 넣고 꺼내 줘.', 'warn'); return false; }
       rec.inParty = true;
@@ -7683,9 +7958,9 @@ window.GameEngine = (function () {
     }
     if (moved > 0) {
       saveGame();
-      window.GameUI.toast(`📦 따라다니던 괴물 ${moved}마리를 광부의 천국 보관장치에 넣었어! (${getStoredCount()}/${cap})`, 'gold');
+      window.GameUI.toast(`📦 따라다니던 괴물 ${moved}마리를 광부의 천국 보관장치에 넣었어! (${getStoredCount()}/${fmtCap(cap)})`, 'gold');
     } else {
-      window.GameUI.toast(`📦 보관장치가 가득 찼어! (${getStoredCount()}/${cap}) 업그레이드해 줘!`, 'warn');
+      window.GameUI.toast(`📦 보관장치가 가득 찼어! (${getStoredCount()}/${fmtCap(cap)}) 업그레이드해 줘!`, 'warn');
     }
     return moved;
   }
@@ -7694,7 +7969,7 @@ window.GameEngine = (function () {
     const tiers = window.GameData.STORAGE_UPGRADES || [];
     const curLv = state.storageLevel || 1;
     if (curLv >= tiers.length) {
-      window.GameUI.toast('👑 괴물 보관장치가 이미 최고 레벨(Lv.5 · 50마리)이에요!', 'gold');
+      window.GameUI.toast('👑 괴물 보관장치가 이미 최고 레벨(Lv.5 · 무한 보관 ∞)이에요!', 'gold');
       return false;
     }
     const nextTier = tiers[curLv];
@@ -7715,7 +7990,8 @@ window.GameEngine = (function () {
     const sy = window.GameWorld.getBaseTerrainHeight(SP.x, SP.z);
     spawnBurst(SP.x, sy + 8, SP.z, 0x52f2ff, 34, 12);
     spawnBurst(state.player.x, state.player.y + 2.5, state.player.z, 0xffdf4d, 24, 10);
-    window.GameUI.toast(`📦✨ [${nextTier.icon} ${nextTier.name}] Lv.${nextTier.level} 업그레이드 완료! 최대 ${nextTier.capacity}마리 보관 가능!`, 'gold');
+    const capMsg = nextTier.capacity === Infinity ? '이제 괴물을 무한대(∞)로 보관 가능!' : `최대 ${nextTier.capacity}마리 보관 가능!`;
+    window.GameUI.toast(`📦✨ [${nextTier.icon} ${nextTier.name}] Lv.${nextTier.level} 업그레이드 완료! ${capMsg}`, 'gold');
     saveGame();
     return true;
   }
@@ -7891,7 +8167,7 @@ window.GameEngine = (function () {
         upgrades: state.upgrades, storageLevel: state.storageLevel || 1, caughtSpecies: state.caughtSpecies,
         bossKeys: state.bossKeys, insertedKeys: state.insertedKeys,
         portalUnlocked: state.portalUnlocked, finalBossCleared: state.finalBossCleared,
-        placedBuildings: state.placedBuildings.map(b => ({ type: b.type, x: b.x, y: b.y, z: b.z, rotY: b.rotY })),
+        placedBuildings: state.placedBuildings.filter(b => !b.isRemote).map(b => ({ type: b.type, x: b.x, y: b.y, z: b.z, rotY: b.rotY })),
         buddies: state.allBuddies.map(b => ({ speciesId: b.speciesId, name: b.name, job: b.job, inParty: b.inParty }))
       }));
     } catch (e) {}
@@ -8523,7 +8799,7 @@ window.GameEngine = (function () {
     toggleFirstPerson, togglePhotoreal, toggleBuildMode, selectBuildType, rotateBuilding, removeNearestBuilding,
     selectTool, equipGun, usePotion, eatBerry, usePartnerSkill, doDodgeRoll, selectSphere, doPrimaryAction, throwCaptureSphere,
     cycleAllBuddyJobs, cycleSingleBuddyJob, toggleRide, toggleBuddyInParty, storeAllPartyBuddies, upgradeStorage, getStorageTier, getStorageCapacity, getStoredCount, teleportToRegion, craftRecipe, respawnAllBossesNow,
-    applyRemoteDamage, applyRemoteBuild, teleportToFriend
+    applyRemoteDamage, applyRemoteBuild, applyRemoteBuildRemove, syncRemoteBuildings, clearRemoteBuildings, getOwnBuildings, getZoneForY, teleportToFriend
   };
 })();
 
@@ -8766,7 +9042,8 @@ window.GameUI = (function () {
     el('party-count').textContent = party.length;
     el('base-worker-count').textContent = stored.length;
     if (el('storage-cap-hud') && window.GameEngine.getStorageCapacity) {
-      el('storage-cap-hud').textContent = window.GameEngine.getStorageCapacity();
+      const c = window.GameEngine.getStorageCapacity();
+      el('storage-cap-hud').textContent = c === Infinity ? '∞' : c;
     }
 
     const sig = party.map(b => `${b.uid}:${b.job}:${Math.round(b.hp)}:${st.ridingBuddyUid === b.uid}`).join('|');
@@ -9150,24 +9427,26 @@ window.GameUI = (function () {
     const party = st.allBuddies.filter(b => b.inParty);
     const stored = st.allBuddies.filter(b => !b.inParty);
     const cap = curTier.capacity;
+    const isInf = (cap === Infinity);
+    const capTxt = isInf ? '∞' : cap;
 
     if (el('storage-tier-icon')) el('storage-tier-icon').textContent = curTier.icon;
     if (el('storage-tier-name')) el('storage-tier-name').textContent = curTier.name;
     if (el('storage-lv-badge')) el('storage-lv-badge').textContent = `Lv.${lv} / ${tiers.length}`;
     if (el('storage-tier-desc')) el('storage-tier-desc').textContent = curTier.desc;
-    if (el('storage-cap-bar')) el('storage-cap-bar').style.width = `${Math.min(100, Math.round((stored.length / cap) * 100))}%`;
-    if (el('storage-cap-label')) el('storage-cap-label').textContent = `광부의 천국 보관 중: ${stored.length} / ${cap}마리`;
+    if (el('storage-cap-bar')) el('storage-cap-bar').style.width = isInf ? '100%' : `${Math.min(100, Math.round((stored.length / cap) * 100))}%`;
+    if (el('storage-cap-label')) el('storage-cap-label').textContent = isInf ? `광부의 천국 보관 중: ${stored.length} / ∞ (무한 보관!)` : `광부의 천국 보관 중: ${stored.length} / ${cap}마리`;
     if (el('storage-party-cnt')) el('storage-party-cnt').textContent = party.length;
     if (el('storage-box-cnt')) el('storage-box-cnt').textContent = stored.length;
-    if (el('storage-box-cap')) el('storage-box-cap').textContent = cap;
+    if (el('storage-box-cap')) el('storage-box-cap').textContent = capTxt;
 
     const nextInfo = el('storage-next-info');
     const upgBtn = el('btn-upgrade-storage');
     if (nextInfo && upgBtn) {
       if (!nextTier) {
-        nextInfo.innerHTML = '👑 <b>최고 레벨 달성!</b> 광부의 천국에 최대 50마리까지 보관 & 자동 채굴 3배!';
+        nextInfo.innerHTML = '👑 <b>최고 레벨 달성!</b> 광부의 천국에 괴물을 <b style="color:#7effbe">무한대(∞)</b>로 보관 & 자동 채굴 3배!';
         upgBtn.disabled = true;
-        upgBtn.textContent = '👑 MAX 레벨';
+        upgBtn.textContent = '👑 MAX 레벨 (무한 ∞)';
       } else {
         let canAfford = true;
         const costParts = [];
@@ -9177,9 +9456,11 @@ window.GameUI = (function () {
           if (have < need) canAfford = false;
           costParts.push(`${ore ? ore.icon + ore.name : k} ${have}/${need}`);
         }
-        nextInfo.innerHTML = `<b>다음 단계 (Lv.${nextTier.level} · ${nextTier.icon} ${nextTier.name})</b>: 최대 <b style="color:#7effbe">${nextTier.capacity}마리</b> (채굴 ×${nextTier.yieldMult})<br><span style="color:#ffe27a">필요 재료: ${costParts.join(' · ')}</span>`;
+        const nextCapHtml = nextTier.capacity === Infinity ? '<b style="color:#7effbe">무한(∞) 보관</b>' : `최대 <b style="color:#7effbe">${nextTier.capacity}마리</b>`;
+        nextInfo.innerHTML = `<b>다음 단계 (Lv.${nextTier.level} · ${nextTier.icon} ${nextTier.name})</b>: ${nextCapHtml} (채굴 ×${nextTier.yieldMult})<br><span style="color:#ffe27a">필요 재료: ${costParts.join(' · ')}</span>`;
         upgBtn.disabled = !canAfford;
-        upgBtn.textContent = canAfford ? `⬆️ Lv.${nextTier.level} 업그레이드 (+${nextTier.capacity - cap}칸)` : '재료 부족';
+        const gainTxt = nextTier.capacity === Infinity ? '무한 보관 ∞!' : `+${nextTier.capacity - cap}칸`;
+        upgBtn.textContent = canAfford ? `⬆️ Lv.${nextTier.level} 업그레이드 (${gainTxt})` : '재료 부족';
       }
     }
 
