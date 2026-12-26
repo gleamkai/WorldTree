@@ -5967,11 +5967,11 @@ window.GameEngine = (function () {
       [-2.1, 2.1].forEach(wx => { const w = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.2, 0.25), winMat); w.position.set(wx, 2.8, 3.12); g.add(w); });
       const ch = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.4, 0.95), m(0x7c6f66, tex ? { bumpMap: tex.rock.bumpMap, bumpScale: 0.25 } : {})); ch.position.set(2.0, 6.4, -1.2); g.add(ch);
     } else if (type === 'gold_mansion') {
-      const wallMat = m(0xffefc2, Object.assign({ emissive: 0x5c3e00, emissiveIntensity: 0.36, metalness: 0.35, roughness: 0.26 }, tex ? { bumpMap: tex.rock.bumpMap, bumpScale: 0.12 } : {}));
+      const wallMat = m(0xffefc2, Object.assign({ emissive: 0x3b2600, emissiveIntensity: 0.2, metalness: 0.3, roughness: 0.28 }, tex ? { bumpMap: tex.rock.bumpMap, bumpScale: 0.12 } : {}));
       const f1 = new THREE.Mesh(new THREE.BoxGeometry(10, 4.5, 8), wallMat); f1.position.y = 2.25; f1.castShadow = !isGhost; g.add(f1);
       const f2 = new THREE.Mesh(new THREE.BoxGeometry(8.6, 3.8, 6.8), wallMat); f2.position.y = 6.2; f2.castShadow = !isGhost; g.add(f2);
-      const goldMat = m(0xffe047, { emissive: 0xffa800, emissiveIntensity: 0.9, metalness: 0.85, roughness: 0.14 });
-      const brightGold = m(0xfff499, { emissive: 0xffcf2e, emissiveIntensity: 1.25, metalness: 0.65, roughness: 0.12 });
+      const goldMat = m(0xffe047, { emissive: 0xd98a00, emissiveIntensity: 0.55, metalness: 0.85, roughness: 0.16 });
+      const brightGold = m(0xfff499, { emissive: 0xffc426, emissiveIntensity: 0.9, metalness: 0.65, roughness: 0.14 });
       const roof = new THREE.Mesh(new THREE.ConeGeometry(7.2, 3.6, 4), goldMat); roof.position.y = 9.8; roof.rotation.y = Math.PI / 4; g.add(roof);
       const trim = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.5, 8.5), brightGold); trim.position.y = 4.45; g.add(trim);
       const trim2 = new THREE.Mesh(new THREE.BoxGeometry(9.1, 0.4, 7.3), brightGold); trim2.position.y = 8.05; g.add(trim2);
@@ -5979,8 +5979,8 @@ window.GameEngine = (function () {
         const col = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.42, 4.5, 8), goldMat);
         col.position.set(cx, 2.25, cz); g.add(col);
       });
-      const door = new THREE.Mesh(new THREE.BoxGeometry(2.2, 3.0, 0.3), m(0x8c4d19, { emissive: 0x3b1c00, emissiveIntensity: 0.3 })); door.position.set(0, 1.5, 4.02); g.add(door);
-      const winMat = m(0xfff7b8, { emissive: 0xffcf33, emissiveIntensity: 1.4 });
+      const door = new THREE.Mesh(new THREE.BoxGeometry(2.2, 3.0, 0.3), m(0x8c4d19, { emissive: 0x3b1c00, emissiveIntensity: 0.25 })); door.position.set(0, 1.5, 4.02); g.add(door);
+      const winMat = m(0xfff7b8, { emissive: 0xffcf33, emissiveIntensity: 1.15 });
       [-3.1, 3.1].forEach(wx => {
         const w1 = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.5, 0.25), winMat); w1.position.set(wx, 2.5, 4.02); g.add(w1);
         const w2 = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.4, 0.25), winMat); w2.position.set(wx * 0.8, 6.3, 3.45); g.add(w2);
@@ -5992,12 +5992,69 @@ window.GameEngine = (function () {
       g.userData.mansionCrown = crown;
       g.userData.mansionHalo = halo;
       if (!isGhost) {
-        const aura = new THREE.Mesh(
-          new THREE.SphereGeometry(8.2, 16, 12),
-          new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.14, blending: THREE.AdditiveBlending, depthWrite: false })
-        );
-        aura.position.y = 5.8; g.add(aura);
-        const glowLight = new THREE.PointLight(0xffdd55, 2.8, 48);
+        if (!createBuildingMesh._starGeo) {
+          const starShape = new THREE.Shape();
+          for (let i = 0; i < 10; i++) {
+            const rad = i % 2 === 0 ? 0.56 : 0.24;
+            const a = (i / 10) * Math.PI * 2 + Math.PI / 2;
+            const sx = Math.cos(a) * rad, sy = Math.sin(a) * rad;
+            if (i === 0) starShape.moveTo(sx, sy); else starShape.lineTo(sx, sy);
+          }
+          starShape.closePath();
+          const eg = new THREE.ExtrudeGeometry(starShape, { depth: 0.16, bevelEnabled: false });
+          eg.center();
+          createBuildingMesh._starGeo = eg;
+          createBuildingMesh._sparkSpikeGeo = new THREE.OctahedronGeometry(0.45, 0);
+          createBuildingMesh._starMats = [
+            new THREE.MeshBasicMaterial({ color: 0xffe94d }),
+            new THREE.MeshBasicMaterial({ color: 0xfff8bf }),
+            new THREE.MeshBasicMaterial({ color: 0xffd23f }),
+            new THREE.MeshBasicMaterial({ color: 0xd6f6ff })
+          ];
+        }
+        const stars = [];
+        const starCount = 20;
+        for (let i = 0; i < starCount; i++) {
+          const sMat = createBuildingMesh._starMats[i % createBuildingMesh._starMats.length];
+          let starMesh;
+          if (i % 3 === 0) {
+            // 3D 6-pointed twinkle sparkle star
+            starMesh = new THREE.Group();
+            const spY = new THREE.Mesh(createBuildingMesh._sparkSpikeGeo, sMat); spY.scale.set(0.26, 1.35, 0.26);
+            const spX = new THREE.Mesh(createBuildingMesh._sparkSpikeGeo, sMat); spX.scale.set(1.35, 0.26, 0.26);
+            const spZ = new THREE.Mesh(createBuildingMesh._sparkSpikeGeo, sMat); spZ.scale.set(0.26, 0.26, 1.35);
+            starMesh.add(spY, spX, spZ);
+          } else {
+            // Classic 5-pointed golden star (crossed pair so visible from any angle)
+            starMesh = new THREE.Group();
+            const s1 = new THREE.Mesh(createBuildingMesh._starGeo, sMat);
+            const s2 = new THREE.Mesh(createBuildingMesh._starGeo, sMat);
+            s2.rotation.y = Math.PI / 2;
+            starMesh.add(s1, s2);
+          }
+          const radius = 6.9 + (i % 5) * 0.72;
+          const baseY = 1.8 + ((i * 2.17) % 10.8);
+          const dir = (i % 2 === 0) ? 1 : -1;
+          const speed = dir * (0.55 + (i % 4) * 0.22);
+          const phase = (i / starCount) * Math.PI * 2;
+          const baseScale = 0.72 + (i % 3) * 0.26;
+          starMesh.position.set(Math.cos(phase) * radius, baseY, Math.sin(phase) * radius);
+          starMesh.scale.setScalar(baseScale);
+          g.add(starMesh);
+          stars.push({
+            mesh: starMesh,
+            radius,
+            baseY,
+            speed,
+            phase,
+            baseScale,
+            bobAmp: 0.45 + (i % 3) * 0.25,
+            bobSpd: 1.6 + (i % 4) * 0.55,
+            twinkleSpd: 3.4 + (i % 5) * 0.9
+          });
+        }
+        g.userData.mansionStars = stars;
+        const glowLight = new THREE.PointLight(0xffdd55, 2.2, 42);
         glowLight.position.set(0, 8.5, 2.5); g.add(glowLight);
       }
     } else if (type === 'wood_block') {
@@ -7106,6 +7163,23 @@ window.GameEngine = (function () {
         }
         if (b.mesh.userData.mansionHalo) {
           b.mesh.userData.mansionHalo.rotation.z += dt * 1.2;
+        }
+        if (b.mesh.userData.mansionStars) {
+          const tt = state.totalTime;
+          const stars = b.mesh.userData.mansionStars;
+          for (let si = 0; si < stars.length; si++) {
+            const st = stars[si];
+            const ang = st.phase + tt * st.speed;
+            st.mesh.position.set(
+              Math.cos(ang) * st.radius,
+              st.baseY + Math.sin(tt * st.bobSpd + st.phase) * st.bobAmp,
+              Math.sin(ang) * st.radius
+            );
+            st.mesh.rotation.y = ang + tt * 2.1;
+            st.mesh.rotation.z = Math.sin(tt * 2.0 + st.phase) * 0.4;
+            const sc = st.baseScale * (0.76 + Math.sin(tt * st.twinkleSpd + st.phase * 3.1) * 0.28);
+            st.mesh.scale.setScalar(sc);
+          }
         }
       }
       if (b.type === 'berry_farm') farmCount++;
