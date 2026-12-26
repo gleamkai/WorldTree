@@ -1314,7 +1314,7 @@ body.mobile-ui .build-slot { flex: 0 0 auto; min-width: 66px; padding: 4px 6px; 
 
   <div id="title-screen" class="overlay-screen">
     <div class="title-card">
-      <div class="title-badge">✨ 3D 괴물 포획 &amp; 동료 작업 어드벤처 · v26 모바일 터치 완벽 지원 ✨</div>
+      <div class="title-badge">✨ 3D 괴물 포획 &amp; 동료 작업 어드벤처 · v27 멀티플레이 건물·괴물 공유 ✨</div>
       <h1>괴물 친구 대모험 3D</h1>
       <p class="title-sub">
         괴물과 거대 보스를 포획해서 친구로 만들고, 함께 광석과 <strong>금(Gold)</strong>을 캐며<br />
@@ -1692,6 +1692,7 @@ body.mobile-ui .build-slot { flex: 0 0 auto; min-width: 66px; padding: 4px 6px; 
             <div class="mp-room-code">방 번호: <b id="mp-room-code-big">----</b></div>
           </div>
           <div class="mp-room-btns">
+            <button id="btn-mp-sync" class="sm-btn" title="내 건물과 괴물 다시 공유">🔄 동기화</button>
             <button id="btn-mp-copy" class="sm-btn active-btn">📋 번호 복사</button>
             <button id="btn-mp-leave" class="sm-btn mp-leave-btn">🚪 나가기</button>
           </div>
@@ -4805,10 +4806,16 @@ window.GameMultiplayer = (function () {
   let remotePlayers = {};
   let chatLog = [];
   let sendTimer = 0;
-  let buddySyncTimer = 0;
+  let partySyncTimer = 0;
+  let storedSyncTimer = 0;
+  let storedChunkIdx = 0;
   let buildSyncTimer = 0;
-  let lastBuddySentCount = 0;
+  let buildRev = 1;
+  let buddyRev = 1;
+  let lastPartySentCount = 0;
+  let lastStoredSentCount = 0;
   let lastBuildSentCount = 0;
+  let fullSyncScheduled = false;
   let onStatusCb = null;
 
   // ==================== COMPACT NATIVE MQTT 3.1.1 OVER WEBSOCKET ====================
@@ -4863,25 +4870,31 @@ window.GameMultiplayer = (function () {
     return concatBytes([new Uint8Array([0x30, ...rem]), tBytes, pBytes]);
   }
 
-  function mqttParseFrames(buf, onConnack, onPublish) {
+  function mqttParseStream(buf, onConnack, onSuback, onPublish) {
     let off = 0;
     while (off < buf.length) {
+      const pktStart = off;
       const header = buf[off++];
       const pktType = header & 0xf0;
-      let mult = 1, remLen = 0, b = 0;
-      do {
-        if (off >= buf.length) return;
+      let mult = 1, remLen = 0, b = 0, lenDone = false;
+      while (off < buf.length) {
         b = buf[off++];
         remLen += (b & 0x7f) * mult;
         mult *= 128;
-      } while ((b & 0x80) !== 0);
-      if (off + remLen > buf.length) return;
+        if ((b & 0x80) === 0) { lenDone = true; break; }
+        if (mult > 2097152) return new Uint8Array(0); // corrupted length guard
+      }
+      if (!lenDone || off + remLen > buf.length) {
+        return buf.subarray(pktStart); // keep incomplete tail for next WS frame!
+      }
       const start = off;
       const end = off + remLen;
       off = end;
 
       if (pktType === 0x20 && remLen >= 2) {
         onConnack(buf[start + 1]);
+      } else if (pktType === 0x90) {
+        if (onSuback) onSuback();
       } else if (pktType === 0x30 && remLen >= 2) {
         const tLen = (buf[start] << 8) | buf[start + 1];
         let pStart = start + 2 + tLen;
@@ -4892,6 +4905,7 @@ window.GameMultiplayer = (function () {
         }
       }
     }
+    return new Uint8Array(0);
   }
 
   // ==================== PROFILE & 3D REMOTE AVATARS ====================
@@ -5003,14 +5017,16 @@ window.GameMultiplayer = (function () {
     if (!rp) return;
     if (!rp.buddies) rp.buddies = {};
     const list = Array.isArray(pkt.list) ? pkt.list : [];
-    const seen = new Set();
+    const now = Date.now();
+    const isPartialChunk = (typeof pkt.idx === 'number' && typeof pkt.total === 'number');
+    const groupKey = pkt.grp || 'all'; // 'party' | 'stored' | 'all'
+    let changed = false;
 
     for (let i = 0; i < list.length; i++) {
       const it = list[i];
       if (!it || !it.u || !it.s) continue;
       const def = window.GameData && window.GameData.SPECIES && window.GameData.SPECIES[it.s];
       if (!def) continue;
-      seen.add(it.u);
 
       let rb = rp.buddies[it.u];
       if (!rb || rb.speciesId !== it.s) {
@@ -5030,25 +5046,53 @@ window.GameMultiplayer = (function () {
           tx: it.x || 0, ty: it.y || 0, tz: it.z || 0,
           rotY: it.r || 0, trotY: it.r || 0,
           speed: it.sp || 0, working: !!it.w,
-          zone: it.zId || 'outside'
+          zone: it.zId || 'outside',
+          grp: groupKey,
+          lastSeen: now
         };
         rp.buddies[it.u] = rb;
+        changed = true;
       } else {
         rb.tx = it.x; rb.ty = it.y; rb.tz = it.z;
         rb.trotY = it.r || 0;
         rb.speed = it.sp || 0;
         rb.working = !!it.w;
         rb.zone = it.zId || 'outside';
+        rb.grp = groupKey;
+        rb.lastSeen = now;
       }
     }
 
-    Object.keys(rp.buddies).forEach(uid => {
-      if (!seen.has(uid)) {
+    if (!isPartialChunk) {
+      const seen = new Set(list.map(it => it && it.u).filter(Boolean));
+      Object.keys(rp.buddies).forEach(uid => {
         const rb = rp.buddies[uid];
-        if (sceneRef && rb.model && rb.model.group) sceneRef.remove(rb.model.group);
-        delete rp.buddies[uid];
-      }
-    });
+        if ((groupKey === 'all' || rb.grp === groupKey) && !seen.has(uid)) {
+          if (sceneRef && rb.model && rb.model.group) sceneRef.remove(rb.model.group);
+          delete rp.buddies[uid];
+          changed = true;
+        }
+      });
+    } else if (pkt.total === 0) {
+      Object.keys(rp.buddies).forEach(uid => {
+        const rb = rp.buddies[uid];
+        if (groupKey === 'all' || rb.grp === groupKey) {
+          if (sceneRef && rb.model && rb.model.group) sceneRef.remove(rb.model.group);
+          delete rp.buddies[uid];
+          changed = true;
+        }
+      });
+    }
+    if (changed) notifyUI();
+  }
+
+  function scheduleFullSync() {
+    if (fullSyncScheduled || mode === 'offline' || mode === 'connecting') return;
+    fullSyncScheduled = true;
+    setTimeout(() => {
+      fullSyncScheduled = false;
+      forceFullSync(false);
+    }, 280);
   }
 
   function ensureRemotePlayer(pkt) {
@@ -5075,6 +5119,8 @@ window.GameMultiplayer = (function () {
       remotePlayers[pkt.id] = rp;
       if (window.GameUI) window.GameUI.toast(`🌐 ${rp.name}님이 월드에 들어왔어요!`, 'gold');
       pushChat('시스템', `${rp.name}님이 모험에 합류했어요! 🎉`, '#7dffb3');
+      // Always share all our buildings & monsters with any newly discovered player!
+      scheduleFullSync();
       notifyUI();
     } else {
       if ((pkt.name && pkt.name !== rp.name) || (pkt.color && pkt.color !== rp.color)) {
@@ -5131,12 +5177,12 @@ window.GameMultiplayer = (function () {
   // Deduplicate packets if received via both WSS relay and same-browser BroadcastChannel
   const recentMsgKeys = new Map();
   function isDuplicate(pkt) {
-    if (!pkt || pkt.type === 'state' || pkt.type === 'buddies' || !pkt.seq) return false;
+    if (!pkt || pkt.type === 'state' || pkt.type === 'buddies' || pkt.type === 'm_chunk' || !pkt.seq) return false;
     const key = pkt.id + ':' + pkt.seq;
     const now = Date.now();
     if (recentMsgKeys.has(key)) return true;
     recentMsgKeys.set(key, now);
-    if (recentMsgKeys.size > 60) {
+    if (recentMsgKeys.size > 90) {
       for (const [k, ts] of recentMsgKeys) { if (now - ts > 8000) recentMsgKeys.delete(k); }
     }
     return false;
@@ -5150,9 +5196,10 @@ window.GameMultiplayer = (function () {
       ensureRemotePlayer(pkt);
     } else if (pkt.type === 'hello') {
       ensureRemotePlayer(pkt);
-      sendTimer = 1; // Immediately send our state, buddies, and buildings to the newcomer!
-      buddySyncTimer = 1;
-      broadcastAllBuildings(true);
+      sendTimer = 1; // Immediately reply with our state, buildings, and monsters!
+      scheduleFullSync();
+    } else if (pkt.type === 'sync_req') {
+      scheduleFullSync();
     } else if (pkt.type === 'leave') {
       removeRemotePlayer(pkt.id, false);
     } else if (pkt.type === 'chat') {
@@ -5163,18 +5210,29 @@ window.GameMultiplayer = (function () {
         window.GameEngine.applyRemoteDamage(pkt.speciesId, pkt.x, pkt.z, pkt.amount, pkt.name);
       }
     } else if (pkt.type === 'build') {
+      ensureRemotePlayer(pkt);
       if (window.GameEngine && window.GameEngine.applyRemoteBuild) {
         window.GameEngine.applyRemoteBuild(pkt.id, pkt.bid, pkt.bType, pkt.x, pkt.y, pkt.z, pkt.rotY, pkt.name);
+        notifyUI();
       }
     } else if (pkt.type === 'build_remove') {
       if (window.GameEngine && window.GameEngine.applyRemoteBuildRemove) {
         window.GameEngine.applyRemoteBuildRemove(pkt.id, pkt.bid);
+        notifyUI();
+      }
+    } else if (pkt.type === 'b_chunk') {
+      ensureRemotePlayer(pkt);
+      if (window.GameEngine && window.GameEngine.syncRemoteBuildingChunk) {
+        window.GameEngine.syncRemoteBuildingChunk(pkt.id, pkt.name, pkt.rev, pkt.idx, pkt.total, pkt.list);
+        notifyUI();
       }
     } else if (pkt.type === 'build_sync') {
+      ensureRemotePlayer(pkt);
       if (window.GameEngine && window.GameEngine.syncRemoteBuildings) {
         window.GameEngine.syncRemoteBuildings(pkt.id, pkt.name, pkt.list);
+        notifyUI();
       }
-    } else if (pkt.type === 'buddies') {
+    } else if (pkt.type === 'buddies' || pkt.type === 'm_chunk') {
       syncRemoteBuddies(pkt);
     }
   }
@@ -5182,7 +5240,7 @@ window.GameMultiplayer = (function () {
   let seqCounter = 1;
   function sendPacket(pkt) {
     if (mode === 'offline' || !roomCode) return;
-    if (pkt.type !== 'state' && pkt.type !== 'buddies') pkt.seq = seqCounter++;
+    if (pkt.type !== 'state' && pkt.type !== 'buddies' && pkt.type !== 'm_chunk') pkt.seq = seqCounter++;
     const json = JSON.stringify(pkt);
     if (ws && wsReady && ws.readyState === 1) {
       try { ws.send(mqttBuildPublish(TOPIC_PREFIX + roomCode, json)); } catch (e) {}
@@ -5192,42 +5250,101 @@ window.GameMultiplayer = (function () {
     }
   }
 
+  function serializeBuddy(b, getZ) {
+    const e = b.entity;
+    const zId = getZ ? getZ(e.y) : 'outside';
+    const item = {
+      u: b.uid,
+      s: b.speciesId,
+      x: Math.round(e.x * 10) / 10,
+      y: Math.round(e.y * 10) / 10,
+      z: Math.round(e.z * 10) / 10,
+      r: Math.round((e.rotY || 0) * 100) / 100,
+      sp: Math.round((e.speed || 0) * 10) / 10,
+      w: e.isWorking ? 1 : 0
+    };
+    if (zId !== 'outside') item.zId = zId;
+    return item;
+  }
+
+  // Always split buildings into small <=450-byte chunks (5 buildings per packet) so NO broker ever drops or fragments them!
   function broadcastAllBuildings(force) {
     if (mode === 'offline' || mode === 'connecting') return;
     if (!window.GameEngine || !window.GameEngine.getOwnBuildings) return;
     const list = window.GameEngine.getOwnBuildings();
     if (!force && list.length === 0 && lastBuildSentCount === 0) return;
     lastBuildSentCount = list.length;
-    sendPacket({ type: 'build_sync', id: myId, name: myName, color: myColor, list });
+    const rev = buildRev++;
+    if (list.length === 0) {
+      sendPacket({ type: 'b_chunk', id: myId, name: myName, color: myColor, rev, idx: 0, total: 0, list: [] });
+      return;
+    }
+    const CHUNK = 5;
+    const total = Math.ceil(list.length / CHUNK);
+    for (let i = 0; i < total; i++) {
+      const slice = list.slice(i * CHUNK, (i + 1) * CHUNK);
+      const sendIt = () => {
+        if (mode === 'offline' || !roomCode) return;
+        sendPacket({ type: 'b_chunk', id: myId, name: myName, color: myColor, rev, idx: i, total, list: slice });
+      };
+      if (i === 0) sendIt();
+      else setTimeout(sendIt, i * 35);
+    }
   }
 
-  function broadcastOwnBuddies(localState, force) {
+  function broadcastPartyBuddies(localState, force) {
     if (mode === 'offline' || mode === 'connecting' || !localState) return;
-    const all = localState.allBuddies || [];
-    if (!force && all.length === 0 && lastBuddySentCount === 0) return;
-    const ordered = all.filter(b => b.inParty).concat(all.filter(b => !b.inParty)).slice(0, 32);
+    const party = (localState.allBuddies || []).filter(b => b && b.inParty && b.entity);
+    if (!force && party.length === 0 && lastPartySentCount === 0) return;
+    lastPartySentCount = party.length;
     const getZ = window.GameEngine && window.GameEngine.getZoneForY;
-    const list = [];
-    for (let i = 0; i < ordered.length; i++) {
-      const b = ordered[i];
-      if (!b || !b.entity) continue;
-      const e = b.entity;
-      const zId = getZ ? getZ(e.y) : 'outside';
-      const item = {
-        u: b.uid,
-        s: b.speciesId,
-        x: Math.round(e.x * 10) / 10,
-        y: Math.round(e.y * 10) / 10,
-        z: Math.round(e.z * 10) / 10,
-        r: Math.round((e.rotY || 0) * 100) / 100,
-        sp: Math.round((e.speed || 0) * 10) / 10,
-        w: e.isWorking ? 1 : 0
-      };
-      if (zId !== 'outside') item.zId = zId;
-      list.push(item);
+    const list = party.map(b => serializeBuddy(b, getZ));
+    sendPacket({ type: 'm_chunk', id: myId, name: myName, color: myColor, grp: 'party', list });
+  }
+
+  function broadcastStoredBuddiesChunk(localState, sendAll) {
+    if (mode === 'offline' || mode === 'connecting' || !localState) return;
+    const stored = (localState.allBuddies || []).filter(b => b && !b.inParty && b.entity).slice(0, 42);
+    if (!sendAll && stored.length === 0 && lastStoredSentCount === 0) return;
+    lastStoredSentCount = stored.length;
+    if (stored.length === 0) {
+      sendPacket({ type: 'm_chunk', id: myId, name: myName, color: myColor, grp: 'stored', idx: 0, total: 0, list: [] });
+      return;
     }
-    lastBuddySentCount = list.length;
-    sendPacket({ type: 'buddies', id: myId, name: myName, color: myColor, list });
+    const getZ = window.GameEngine && window.GameEngine.getZoneForY;
+    const CHUNK = 6;
+    const total = Math.ceil(stored.length / CHUNK);
+    if (sendAll) {
+      const rev = buddyRev++;
+      for (let i = 0; i < total; i++) {
+        const slice = stored.slice(i * CHUNK, (i + 1) * CHUNK).map(b => serializeBuddy(b, getZ));
+        const sendIt = () => {
+          if (mode === 'offline' || !roomCode) return;
+          sendPacket({ type: 'm_chunk', id: myId, name: myName, color: myColor, grp: 'stored', rev, idx: i, total, list: slice });
+        };
+        if (i === 0) sendIt();
+        else setTimeout(sendIt, i * 45);
+      }
+    } else {
+      const idx = storedChunkIdx % total;
+      storedChunkIdx = (idx + 1) % total;
+      const slice = stored.slice(idx * CHUNK, (idx + 1) * CHUNK).map(b => serializeBuddy(b, getZ));
+      sendPacket({ type: 'm_chunk', id: myId, name: myName, color: myColor, grp: 'stored', idx, total, list: slice });
+    }
+  }
+
+  function forceFullSync(requestPeers) {
+    if (mode === 'offline' || mode === 'connecting') return;
+    const localSt = window.GameEngine ? window.GameEngine.getState() : null;
+    broadcastAllBuildings(true);
+    if (localSt) {
+      broadcastPartyBuddies(localSt, true);
+      broadcastStoredBuddiesChunk(localSt, true);
+    }
+    if (requestPeers) {
+      sendPacket({ type: 'sync_req', id: myId, name: myName });
+      if (window.GameUI) window.GameUI.toast('🔄 내 건물과 괴물을 친구들에게 다시 전송했어요!', 'success');
+    }
   }
 
   function setupBroadcastChannel(code) {
@@ -5288,11 +5405,32 @@ window.GameMultiplayer = (function () {
         try { sock.send(mqttBuildConnect(cid)); } catch (e) { failAndNext(); }
       };
 
+      let rxBuf = new Uint8Array(0);
+      let announcedAfterSub = false;
+      const announceJoined = () => {
+        if (announcedAfterSub || sessionId !== connectSession || mode === 'offline') return;
+        announcedAfterSub = true;
+        const localSt = window.GameEngine ? window.GameEngine.getState() : null;
+        const p = localSt ? localSt.player : { x: 0, y: 6, z: -278, rotY: 0, hp: 120, maxHp: 120, level: 1 };
+        sendPacket({
+          type: 'hello', id: myId, name: myName, color: myColor,
+          x: p.x, y: p.y, z: p.z, rotY: p.rotY || 0, speed: 0, zone: 'outside',
+          tool: localSt ? localSt.activeTool : 'pickaxe', gun: localSt ? localSt.equippedGun : 'basic_gun',
+          hp: Math.ceil(p.hp), maxHp: p.maxHp, level: p.level
+        });
+        forceFullSync(false);
+        setTimeout(() => {
+          if (sessionId !== connectSession || mode === 'offline') return;
+          forceFullSync(false);
+        }, 1200);
+      };
+
       sock.onmessage = ev => {
         if (sessionId !== connectSession || !(ev.data instanceof ArrayBuffer)) return;
-        const bytes = new Uint8Array(ev.data);
-        mqttParseFrames(
-          bytes,
+        const incoming = new Uint8Array(ev.data);
+        rxBuf = rxBuf.length > 0 ? concatBytes([rxBuf, incoming]) : incoming;
+        rxBuf = mqttParseStream(
+          rxBuf,
           rc => {
             if (rc === 0) {
               clearTimeout(openTimeout);
@@ -5305,19 +5443,8 @@ window.GameMultiplayer = (function () {
               pingTimer = setInterval(() => {
                 if (ws && ws.readyState === 1) { try { ws.send(new Uint8Array([0xc0, 0x00])); } catch (e) {} }
               }, 18000);
-              const localSt = window.GameEngine ? window.GameEngine.getState() : null;
-              const p = localSt ? localSt.player : { x: 0, y: 6, z: -278, rotY: 0, hp: 120, maxHp: 120, level: 1 };
-              sendPacket({
-                type: 'hello', id: myId, name: myName, color: myColor,
-                x: p.x, y: p.y, z: p.z, rotY: p.rotY || 0, speed: 0, zone: 'outside',
-                tool: localSt ? localSt.activeTool : 'pickaxe', gun: localSt ? localSt.equippedGun : 'basic_gun',
-                hp: Math.ceil(p.hp), maxHp: p.maxHp, level: p.level
-              });
-              setTimeout(() => {
-                if (sessionId !== connectSession || mode === 'offline') return;
-                broadcastAllBuildings(true);
-                if (window.GameEngine) broadcastOwnBuddies(window.GameEngine.getState(), true);
-              }, 350);
+              // Wait for SUBACK so peers' instant replies aren't missed, with a 600ms fallback
+              setTimeout(announceJoined, 600);
               pushChat('시스템', `🟢 온라인 서버(${b.name}) 연결 완료! 방 번호 [${code}]`, '#7dffb3');
               if (window.GameUI) window.GameUI.toast(`🌐 방 [${code}] 온라인 멀티플레이 연결 완료! 친구에게 번호를 알려주세요!`, 'gold');
               notifyUI();
@@ -5325,6 +5452,7 @@ window.GameMultiplayer = (function () {
               failAndNext();
             }
           },
+          () => { announceJoined(); },
           payloadStr => {
             try { handlePacket(JSON.parse(payloadStr)); } catch (e) {}
           }
@@ -5411,9 +5539,9 @@ window.GameMultiplayer = (function () {
   function update(dt, totalTime, localState, activeZone) {
     if (mode === 'offline') return;
 
-    // Broadcast local player state at ~12Hz (super smooth with lerp & broker-friendly!)
+    // Broadcast local player state at ~8.3Hz (smooth lerp + broker-friendly rate!)
     sendTimer += dt;
-    if (sendTimer >= 0.085 && (mode === 'host' || mode === 'guest')) {
+    if (sendTimer >= 0.12 && (mode === 'host' || mode === 'guest')) {
       sendTimer = 0;
       const p = localState.player;
       sendPacket({
@@ -5430,16 +5558,23 @@ window.GameMultiplayer = (function () {
       });
     }
 
-    // Broadcast buddy monsters at ~4.5Hz (party + stored monsters)
-    buddySyncTimer += dt;
-    if (buddySyncTimer >= 0.22 && (mode === 'host' || mode === 'guest')) {
-      buddySyncTimer = 0;
-      broadcastOwnBuddies(localState, false);
+    // Broadcast party monsters smoothly (~3.3Hz, tiny 1-packet payload!)
+    partySyncTimer += dt;
+    if (partySyncTimer >= 0.30 && (mode === 'host' || mode === 'guest')) {
+      partySyncTimer = 0;
+      broadcastPartyBuddies(localState, false);
     }
 
-    // Periodic buildings sync heartbeat (every 5s) so late joiners / reconnecting phones always see every building
+    // Broadcast stored 광부의 천국 monsters in small 6-monster chunks (round-robin every 0.48s)
+    storedSyncTimer += dt;
+    if (storedSyncTimer >= 0.48 && (mode === 'host' || mode === 'guest')) {
+      storedSyncTimer = 0;
+      broadcastStoredBuddiesChunk(localState, false);
+    }
+
+    // Periodic buildings sync heartbeat (every 6s, chunked in 5-building packets)
     buildSyncTimer += dt;
-    if (buildSyncTimer >= 5.0 && (mode === 'host' || mode === 'guest')) {
+    if (buildSyncTimer >= 6.0 && (mode === 'host' || mode === 'guest')) {
       buildSyncTimer = 0;
       broadcastAllBuildings(false);
     }
@@ -5448,7 +5583,7 @@ window.GameMultiplayer = (function () {
     const lerpK = Math.min(1, dt * 13);
     const buddyLerpK = Math.min(1, dt * 10);
     Object.values(remotePlayers).forEach(rp => {
-      if (now - rp.lastSeen > 12000) {
+      if (now - rp.lastSeen > 14000) {
         removeRemotePlayer(rp.id, false);
         return;
       }
@@ -5469,7 +5604,13 @@ window.GameMultiplayer = (function () {
       }
 
       if (rp.buddies) {
-        Object.values(rp.buddies).forEach(rb => {
+        Object.keys(rp.buddies).forEach(uid => {
+          const rb = rp.buddies[uid];
+          if (now - (rb.lastSeen || now) > 16000) {
+            if (sceneRef && rb.model && rb.model.group) sceneRef.remove(rb.model.group);
+            delete rp.buddies[uid];
+            return;
+          }
           rb.x += (rb.tx - rb.x) * buddyLerpK;
           rb.y += (rb.ty - rb.y) * buddyLerpK;
           rb.z += (rb.tz - rb.z) * buddyLerpK;
@@ -5494,16 +5635,21 @@ window.GameMultiplayer = (function () {
   }
 
   function getStatus() {
+    const getBldCnt = window.GameEngine && window.GameEngine.getRemoteBuildingCount;
+    const players = Object.values(remotePlayers).map(rp => Object.assign({}, rp, {
+      buddyCount: rp.buddies ? Object.keys(rp.buddies).length : 0,
+      buildingCount: getBldCnt ? getBldCnt(rp.id) : 0
+    }));
     return {
       mode, roomCode, brokerName, online: wsReady, myId, myName, myColor,
-      players: Object.values(remotePlayers),
+      players,
       chatLog: chatLog.slice(-14)
     };
   }
 
   return {
     COLORS, init, setProfile, createRoom, joinRoom, leaveRoom,
-    sendChat, broadcastDamage, broadcastBuild, broadcastBuildRemove, update, getRemotePlayers, getStatus
+    sendChat, broadcastDamage, broadcastBuild, broadcastBuildRemove, forceFullSync, update, getRemotePlayers, getStatus
   };
 })();
 
@@ -6344,7 +6490,7 @@ window.GameEngine = (function () {
   function getOwnBuildings() {
     return state.placedBuildings
       .filter(b => !b.isRemote)
-      .slice(0, 80)
+      .slice(0, 120)
       .map(b => ({
         bid: b.id,
         t: b.type,
@@ -6353,6 +6499,15 @@ window.GameEngine = (function () {
         z: Math.round(b.z * 100) / 100,
         r: Math.round((b.rotY || 0) * 100) / 100
       }));
+  }
+
+  function getRemoteBuildingCount(ownerId) {
+    let cnt = 0;
+    for (let i = 0; i < state.placedBuildings.length; i++) {
+      const b = state.placedBuildings[i];
+      if (b.isRemote && (!ownerId || b.remoteOwnerId === ownerId)) cnt++;
+    }
+    return cnt;
   }
 
   function spawnRemoteBuildingEntry(ownerId, bid, bType, x, y, z, rotY, fromName) {
@@ -6394,28 +6549,48 @@ window.GameEngine = (function () {
     }
   }
 
-  function syncRemoteBuildings(ownerId, fromName, list) {
-    if (!ownerId || !Array.isArray(list)) return;
-    const validBids = new Set();
-    for (let i = 0; i < list.length; i++) {
-      if (list[i] && list[i].bid) validBids.add(list[i].bid);
+  const remoteBuildBatches = {};
+  function syncRemoteBuildingChunk(ownerId, fromName, rev, idx, total, list) {
+    if (!ownerId) return;
+    if (total === 0) {
+      clearRemoteBuildings(ownerId);
+      delete remoteBuildBatches[ownerId];
+      return;
     }
-    for (let i = state.placedBuildings.length - 1; i >= 0; i--) {
-      const b = state.placedBuildings[i];
-      if (b.isRemote && b.remoteOwnerId === ownerId && !validBids.has(b.remoteBid)) {
-        if (b.mesh) scene.remove(b.mesh);
-        state.placedBuildings.splice(i, 1);
-      }
-    }
+    const items = Array.isArray(list) ? list : [];
     let added = 0;
-    for (let i = 0; i < list.length; i++) {
-      const it = list[i];
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
       if (!it || !it.bid || !it.t) continue;
       if (spawnRemoteBuildingEntry(ownerId, it.bid, it.t, it.x, it.y, it.z, it.r, fromName)) added++;
     }
-    if (added > 0 && window.GameUI) {
-      window.GameUI.toast(`🏘️ ${fromName || '친구'}님의 건축물 ${added}채가 월드에 나타났어요!`, 'success');
+    let batch = remoteBuildBatches[ownerId];
+    if (!batch || batch.rev !== rev) {
+      batch = { rev, total, parts: new Set(), bids: new Set(), added: 0 };
+      remoteBuildBatches[ownerId] = batch;
     }
+    batch.parts.add(idx);
+    batch.added += added;
+    for (let i = 0; i < items.length; i++) {
+      if (items[i] && items[i].bid) batch.bids.add(items[i].bid);
+    }
+    if (batch.parts.size >= total) {
+      for (let i = state.placedBuildings.length - 1; i >= 0; i--) {
+        const b = state.placedBuildings[i];
+        if (b.isRemote && b.remoteOwnerId === ownerId && !batch.bids.has(b.remoteBid)) {
+          if (b.mesh) scene.remove(b.mesh);
+          state.placedBuildings.splice(i, 1);
+        }
+      }
+      if (batch.added > 0 && window.GameUI) {
+        window.GameUI.toast(`🏘️ ${fromName || '친구'}님의 건축물 ${batch.added}채가 월드에 나타났어요!`, 'success');
+      }
+      delete remoteBuildBatches[ownerId];
+    }
+  }
+
+  function syncRemoteBuildings(ownerId, fromName, list) {
+    syncRemoteBuildingChunk(ownerId, fromName, Date.now(), 0, (Array.isArray(list) && list.length > 0) ? 1 : 0, list || []);
   }
 
   function clearRemoteBuildings(ownerId) {
@@ -6426,6 +6601,8 @@ window.GameEngine = (function () {
         state.placedBuildings.splice(i, 1);
       }
     }
+    if (ownerId) delete remoteBuildBatches[ownerId];
+    else Object.keys(remoteBuildBatches).forEach(k => delete remoteBuildBatches[k]);
   }
 
   function teleportToFriend(peerId) {
@@ -8799,7 +8976,7 @@ window.GameEngine = (function () {
     toggleFirstPerson, togglePhotoreal, toggleBuildMode, selectBuildType, rotateBuilding, removeNearestBuilding,
     selectTool, equipGun, usePotion, eatBerry, usePartnerSkill, doDodgeRoll, selectSphere, doPrimaryAction, throwCaptureSphere,
     cycleAllBuddyJobs, cycleSingleBuddyJob, toggleRide, toggleBuddyInParty, storeAllPartyBuddies, upgradeStorage, getStorageTier, getStorageCapacity, getStoredCount, teleportToRegion, craftRecipe, respawnAllBossesNow,
-    applyRemoteDamage, applyRemoteBuild, applyRemoteBuildRemove, syncRemoteBuildings, clearRemoteBuildings, getOwnBuildings, getZoneForY, teleportToFriend
+    applyRemoteDamage, applyRemoteBuild, applyRemoteBuildRemove, syncRemoteBuildings, syncRemoteBuildingChunk, clearRemoteBuildings, getOwnBuildings, getRemoteBuildingCount, getZoneForY, teleportToFriend
   };
 })();
 
@@ -9569,7 +9746,9 @@ window.GameUI = (function () {
         (mp.players || []).forEach(rp => {
           const row = document.createElement('div');
           row.className = 'mp-player-item';
-          row.innerHTML = `<span><b style="color:${rp.color}">●</b> ${rp.name} (Lv.${rp.level || 1})</span>`;
+          const bCnt = rp.buildingCount || 0;
+          const mCnt = rp.buddyCount || 0;
+          row.innerHTML = `<span><b style="color:${rp.color}">●</b> ${rp.name} (Lv.${rp.level || 1}) <span style="font-size:11px;color:#8eeeff">🏠${bCnt} · 🐾${mCnt}</span></span>`;
           const tpBtn = document.createElement('button');
           tpBtn.className = 'sm-btn active-btn';
           tpBtn.style.flex = '0 0 auto';
@@ -9708,6 +9887,13 @@ window.GameUI = (function () {
       el('btn-mp-leave').addEventListener('click', () => {
         if (window.GameMultiplayer) window.GameMultiplayer.leaveRoom();
         toast('🚪 멀티플레이 방에서 나왔어요.', 'success');
+      });
+    }
+    if (el('btn-mp-sync')) {
+      el('btn-mp-sync').addEventListener('click', () => {
+        if (window.GameMultiplayer && window.GameMultiplayer.forceFullSync) {
+          window.GameMultiplayer.forceFullSync(true);
+        }
       });
     }
     if (el('btn-mp-copy')) {
